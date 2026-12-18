@@ -33,6 +33,8 @@ def realtime(ws):
     assert config["type"] == "session.update"
     audio = config["session"]["audio"]["input"]
     assert audio["format"]["rate"] == 24000 and audio["transcription"]["language"] == "fa"
+    assert "شهر" in audio["transcription"]["prompt"]
+    assert audio["turn_detection"]["prefix_padding_ms"] == 800
     ws.send('{"type":"session.updated"}')
     if len(transcripts) == 6:
         ready.set()

@@ -26,10 +26,14 @@ internal sealed class RealtimeInput(OpenAiOptions options, Uri endpoint)
                     input = new
                     {
                         format = new { type = "audio/pcm", rate = 24000 },
-                        transcription = new { model = options.TranscriptionModel, language = "fa" },
+                        transcription = new
+                        {
+                            model = options.TranscriptionModel, language = "fa",
+                            prompt = "پاسخ تلفنی فارسی به پرسش «از کدوم شهر تماس می‌گیرین؟» ممکن است فقط نام یک شهر ایران باشد. فقط آنچه را شنیده می‌شود بنویس و نام شهر را حدس نزن."
+                        },
                         noise_reduction = new { type = "near_field" },
                         turn_detection = new { type = "server_vad", threshold = 0.5,
-                            prefix_padding_ms = 400, silence_duration_ms = 700 }
+                            prefix_padding_ms = 800, silence_duration_ms = 700 }
                     }
                 }
             }
