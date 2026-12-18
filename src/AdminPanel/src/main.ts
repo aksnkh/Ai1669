@@ -21,6 +21,7 @@ import {
   Volume2,
   Menu,
 } from "lucide-angular";
+import { Speakers } from "./speakers";
 import { Live } from "./api";
 import { Monitor } from "./monitor";
 import { Catalog } from "./catalog";
@@ -58,6 +59,12 @@ const groups = [
         title: "اصلاح شنیدارها",
         icon: Languages,
         component: Catalog,
+      },
+      {
+        path: "speakers",
+        title: "مدیریت گوینده",
+        icon: AudioLines,
+        component: Speakers,
       },
       {
         path: "intros",

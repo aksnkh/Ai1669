@@ -16,6 +16,10 @@ class StreamTests(unittest.TestCase):
         original, _ = install_v4.prepare(CONF, install_v4.ORIGINAL)
         result = edit(original)
         self.assertEqual(result.replace(BLOCK, ""), original)
+        legacy = result.replace(BLOCK, install_620.LEGACY)
+        self.assertEqual(edit(legacy), result)
+        self.assertEqual(edit(legacy, True), original)
+        self.assertNotIn("Playback(", BLOCK)
         self.assertEqual(edit(result), result)
         self.assertEqual(edit(result, True), original)
         self.assertEqual(edit(original, True), original)
@@ -42,7 +46,7 @@ class StreamTests(unittest.TestCase):
                         return "1. Hangup()"
                     return f"1. WaitForNoise(120,1,5) [extensions.conf:{number}]"
                 if "620@pilot" in command and installed:
-                    return "5. AudioSocket(${UUID()},192.168.77.10:9092)"
+                    return "4. AudioSocket(16690620${AIUUID:8},192.168.77.10:9092)"
                 return ""
 
             with patch.multiple(install_620, CONF=path, cli=cli), patch("os.geteuid", return_value=0):

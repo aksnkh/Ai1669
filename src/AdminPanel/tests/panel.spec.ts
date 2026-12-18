@@ -25,6 +25,19 @@ test.beforeEach(async ({ page }) => {
       case "devices":
       case "corrections":
         return route.fulfill({ json: { persistent: false, items: [] } });
+      case "speakers":
+        return route.fulfill({
+          json:
+            route.request().method() === "PUT"
+              ? route.request().postDataJSON()
+              : {
+                  ready: true,
+                  persistent: true,
+                  current: { voice: "nova", speed: 1.18, randomPerCall: false },
+                },
+        });
+      case "preview":
+        return route.fulfill({ body: "ID3", contentType: "audio/mpeg" });
       case "intros":
         return route.fulfill({
           json: {
@@ -58,7 +71,7 @@ test("history opens a correction and preserves transcript", async ({
 test("mobile navigation and first response toggle", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 760 });
   await page.goto("/");
-  await expect(page.locator("nav a")).toHaveCount(8);
+  await expect(page.locator("nav a")).toHaveCount(9);
   for (const link of await page.locator("nav a").all()) {
     await page.getByRole("button", { name: "منو", exact: true }).click();
     const name = await link.innerText();
@@ -72,4 +85,23 @@ test("mobile navigation and first response toggle", async ({ page }) => {
       await expect(page.getByRole("checkbox")).toBeChecked();
     }
   }
+});
+test("preview independently and save per-call voice settings", async ({
+  page,
+}) => {
+  await page.goto("/#/speakers");
+  await page.getByRole("button", { name: "نمونه onyx" }).click();
+  await expect(page.locator("audio")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "nova" })).toBeChecked();
+  await page.getByRole("radio", { name: "onyx" }).check();
+  await page.getByRole("slider").press("ArrowLeft");
+  await page.getByRole("checkbox").check();
+  const save = page.waitForRequest((r) => r.method() === "PUT");
+  await page.getByText("ذخیره تنظیمات", { exact: true }).click();
+  expect((await save).postDataJSON()).toEqual({
+    voice: "onyx",
+    speed: 1.17,
+    randomPerCall: true,
+  });
+  await expect(page.getByRole("status")).toContainText("ذخیره شد");
 });

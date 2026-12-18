@@ -9,6 +9,8 @@ using CallCenter.Infrastructure.Repositories;
 using CallCenter.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddSingleton<SpeakerSettings>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SpeakerSettings>());
 builder.Services.AddSingleton<CallCenter.Infrastructure.Streaming.ReplyIntros>();
 
 if (builder.Configuration.GetValue<bool>("Streaming620:Enabled"))
@@ -59,7 +61,7 @@ var app = builder.Build();
 
 if (args is ["--generate-greeting", var outputPath])
 {
-    const string greeting = "سلام، وقتتون بخیر. به سامانه آچار سرویس خوش اومدین. بفرمایید، از کدوم شهر تماس می‌گیرین؟";
+    const string greeting = Speaker.Greeting;
     await using var scope = app.Services.CreateAsyncScope();
     var speech = scope.ServiceProvider.GetRequiredService<ISpeechSynthesizer>();
     var audio = await speech.SynthesizeAsync(greeting, CancellationToken.None);

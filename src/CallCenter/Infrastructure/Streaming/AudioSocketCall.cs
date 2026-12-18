@@ -23,7 +23,7 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Check
         if (type != 1 || uuid.Length != 16) throw new InvalidDataException("Expected AudioSocket UUID");
         call.CancelAfter(TimeSpan.FromMinutes(3));
 
-        var conversation = Converse(call.Token);
+        var conversation = Converse(uuid[0] == 0x16 && uuid[1] == 0x69 && uuid[2] == 0x06 && uuid[3] == 0x20, call.Token);
         var receive = Receive(call.Token);
         var keepAlive = KeepAlive(call.Token);
         await Task.WhenAny(receive, keepAlive, conversation);
@@ -149,8 +149,20 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Check
         await Task.Delay(60, token);
     }
 
-    private async Task Converse(CancellationToken token)
+    private async Task Converse(bool welcome, CancellationToken token)
     {
+        var speaker = intros.StartCall();
+        if (welcome)
+        {
+            var wav = await intros.WelcomeAsync(speaker, speech, token);
+            using var audio = new MemoryStream(wav, 44, wav.Length - 44, writable: false);
+            await Play(audio, () => { }, _ => { }, token);
+            byte[] beep = new byte[24000 * 2 / 5];
+            for (int i = 0; i < beep.Length / 2; i++)
+                BinaryPrimitives.WriteInt16LittleEndian(beep.AsSpan(i * 2), (short)(4000 * Math.Sin(Math.Tau * 800 * i / 24000)));
+            using var tone = new MemoryStream(beep);
+            await Play(tone, () => { }, _ => { }, token);
+        }
         for (int attempt = 1; attempt <= 3; attempt++)
         {
             var clock = Stopwatch.StartNew();
@@ -178,7 +190,7 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Check
                 row = row with { Transcript = text, Stage = "تشخیص شهر", Stt = start };
                 history.Publish(row);
                 long? introStart = null;
-                if (attempt == 1 && text.Length > 0 && intros.Pick() is { } clip)
+                if (attempt == 1 && text.Length > 0 && intros.Pick(speaker) is { } clip)
                 {
                     row = row with { Intro = clip.Text };
                     var pcm = new MemoryStream(clip.Wave, 44, clip.Wave.Length - 44, writable: false);
@@ -203,7 +215,7 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Check
                     var now = clock.ElapsedMilliseconds;
                     row = row with { Stage = "پخش زنده", Tts = now - start, FirstAudio = (introStart ?? now) - stoppedAt };
                     history.Publish(row);
-                }, gap => row = row with { MaxGapMs = gap }, ct, intro), output.Token);
+                }, gap => row = row with { MaxGapMs = gap }, ct, intro), output.Token, speaker);
                 history.Publish(row with { Stage = "تکمیل شد", Total = clock.ElapsedMilliseconds });
                 if (resolved) break;
             }

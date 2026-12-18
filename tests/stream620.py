@@ -77,7 +77,14 @@ class Speech(http.server.BaseHTTPRequestHandler):
             return
         assert self.path == "/v1/audio/speech"
         args = json.loads(raw)
-        assert args["voice"] == "nova" and args["speed"] == 1.18
+        assert args["voice"] in ("nova","shimmer","onyx")
+        if "آچار" in args["input"]:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ID3" if args["response_format"]=="mp3" else struct.pack("<h", -4000)*480*4)
+            return
+        if args["response_format"]=="mp3":
+            assert args["voice"]=="nova" and args["speed"]==1.18
         if args["input"] not in intros:
             path_log.append(args)
         self.send_response(200)
@@ -114,10 +121,10 @@ def exact(sock, count):
     return data
 
 
-def call(turn_count, with_intro=False):
+def call(turn_count, with_intro=False, welcome=False):
     with socket.create_connection(("127.0.0.1", 19092), timeout=6) as line:
         line.sendall(b"\x01\x00")
-        line.sendall(b"\x10" + uuid.uuid4().bytes + b"\x10\x01\x40" + bytes(320))
+        line.sendall(b"\x10" + (bytes.fromhex("16690620")+uuid.uuid4().bytes[4:] if welcome else uuid.uuid4().bytes) + b"\x10\x01\x40" + bytes(320))
         done = threading.Event()
 
         def feed():
@@ -130,6 +137,7 @@ def call(turn_count, with_intro=False):
         threading.Thread(target=feed, daemon=True).start()
         count = 0
         lead_frames = 0
+        greeting = 14 if welcome else 0
         gaps = []
         while True:
             kind, length = struct.unpack(">BH", exact(line, 3))
@@ -137,6 +145,9 @@ def call(turn_count, with_intro=False):
                 break
             assert kind == 16 and length == 320
             data = exact(line, length)
+            if greeting and any(data):
+                greeting -= 1
+                continue
             if struct.unpack_from("<h", data, 318)[0] < 0:
                 assert count == 0
                 lead_frames += 1
@@ -202,8 +213,20 @@ def run():
         toggle(False)
         toggle(True)
         assert generated == intros
-        call(2, with_intro=True)
+        def configure(voice, random=False, preview=False):
+            req = urllib.request.Request(url+"/dashboard/api/speakers"+("/preview" if preview else ""),
+                json.dumps(dict(voice=voice,speed=1.09,randomPerCall=random)).encode(),
+                {"Content-Type":"application/json","X-Dashboard":"1"}, method="POST" if preview else "PUT")
+            with urllib.request.urlopen(req) as res:
+                assert res.read()==b"ID3" if preview else json.load(res)["voice"]==voice
+        configure("shimmer",preview=True)
+        configure("onyx")
+        call(2, with_intro=True,welcome=True)
+        assert all(x["voice"]=="onyx" and x["speed"]==1.09 for x in path_log[1:3])
+        configure("nova",True)
+        assert len(generated)==16
         call(3)
+        assert len({x["voice"] for x in path_log[-3:]})==1
         assert len(transcripts) == 6 and len(path_log) == 6
         assert "خداحافظ" in path_log[-1]["input"]
         with urllib.request.urlopen(url+"/dashboard/api/live") as response:

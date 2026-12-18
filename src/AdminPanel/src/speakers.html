@@ -1,0 +1,96 @@
+<h1>مدیریت گوینده</h1>
+@if (data(); as state) {
+  <article>
+    <div class="line">
+      <h2>گوینده داخلی ۶۲۰</h2>
+      <small>{{
+        state.persistent
+          ? "SQL Server"
+          : "حافظه آزمایشی · با توقف برنامه پاک می‌شود"
+      }}</small>
+    </div>
+    @if (!state.ready) {
+      <p role="alert">
+        اتصال و اجرای اسکریپت 02-speaker-settings.sql را بررسی کنید.
+      </p>
+      <button [disabled]="!!busy()" (click)="load()">تلاش دوباره</button>
+    } @else {
+      <p>
+        تنظیم فعلی ·
+        {{ state.current.randomPerCall ? "تصادفی" : state.current.voice }} ·
+        سرعت {{ state.current.speed }}
+      </p>
+      <fieldset [disabled]="!!busy()">
+        <label
+          >سرعت گفتار
+          <input
+            type="range"
+            dir="ltr"
+            min="0.75"
+            max="1.50"
+            step="0.01"
+            [(ngModel)]="draft.speed"
+            (ngModelChange)="clear()"
+          /><b>{{ draft.speed }}</b></label
+        >
+        @for (voice of voices; track voice) {
+          <div class="row">
+            <label
+              ><input
+                type="radio"
+                name="voice"
+                [value]="voice"
+                [(ngModel)]="draft.voice"
+                (ngModelChange)="notice.set('')"
+              /><b>{{ voice }}</b></label
+            ><button
+              (click)="preview(voice)"
+              [attr.aria-label]="'نمونه ' + voice"
+            >
+              پخش نمونه
+            </button>
+          </div>
+          @if (clip() && previewName === voice) {
+            <audio [src]="clip()" controls autoplay></audio>
+          }
+        }
+        <label
+          ><input
+            type="checkbox"
+            [(ngModel)]="draft.randomPerCall"
+            (ngModelChange)="notice.set('')"
+          />انتخاب تصادفی برای هر تماس</label
+        >
+        <small
+          >در حالت تصادفی، یکی از سه گوینده برای کل تماس انتخاب می‌شود. در حالت
+          ثابت، گوینده انتخاب‌شده صحبت می‌کند.</small
+        >
+        <small
+          >پخش نمونه و ساخت صداهای جدید از اعتبار OpenAI استفاده می‌کند. در
+          ذخیره اولیه تا {{ draft.randomPerCall ? "۱۵" : "۵" }} پیام آماده
+          می‌شود. فعال‌سازی «ابتدای پاسخ» جداگانه است.</small
+        >
+        <div class="line">
+          <button class="primary" (click)="save()">ذخیره تنظیمات</button
+          ><button
+            (click)="
+              draft = { voice: 'nova', speed: 1.18, randomPerCall: false };
+              clear()
+            "
+          >
+            بازنشانی به پیش‌فرض
+          </button>
+        </div>
+      </fieldset>
+    }
+  </article>
+}
+@if (busy() || notice()) {
+  <p role="status">{{ busy() || notice() }}</p>
+}
+@if (error()) {
+  <p role="alert">{{ error() }}</p>
+  @if (!data()) {
+    <button (click)="load()">تلاش دوباره</button>
+  }
+}

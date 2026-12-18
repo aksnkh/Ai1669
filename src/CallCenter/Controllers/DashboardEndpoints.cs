@@ -1,3 +1,4 @@
+using CallCenter.Infrastructure.Repositories;
 using System.Net;
 using CallCenter.Application.Abstractions;
 using CallCenter.Application.Services;
@@ -30,6 +31,21 @@ public static class DashboardEndpoints
             return await next(context);
         });
         panel.MapGet("/", () => Results.File(Path.Combine(app.Environment.ContentRootPath, "Dashboard", "index.html"), "text/html; charset=utf-8"));
+        panel.MapGet("/api/speakers", (SpeakerSettings settings) =>
+            Results.Ok(new { settings.Current, settings.Persistent, settings.Ready }));
+        panel.MapPost("/api/speakers/preview", async (Speaker value, OpenAiSpeechClient speech, CancellationToken ct) =>
+        {
+            if (!value.Valid()) return Results.BadRequest();
+            return Results.File(await speech.RenderAsync(Speaker.Greeting, ct, value), "audio/mpeg");
+        });
+        panel.MapPut("/api/speakers", async (Speaker value, SpeakerSettings settings, ReplyIntros intros,
+            OpenAiSpeechClient speech, CancellationToken ct) =>
+        {
+            if (!value.Valid()) return Results.BadRequest();
+            if (!settings.Ready) return Results.Problem(statusCode: 503, detail: "جدول تنظیمات گوینده در دسترس نیست.");
+            await intros.ConfigureAsync(value, speech, ct);
+            return Results.Ok(value);
+        });
         panel.MapGet("/api/intros", (ReplyIntros intros) => Results.Ok(intros.State()));
         panel.MapPut("/api/intros", async (IntroInput input, ReplyIntros intros,
             OpenAiSpeechClient speech, CancellationToken token) =>

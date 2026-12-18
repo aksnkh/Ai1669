@@ -1,3 +1,4 @@
+using CallCenter.Application.Services;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -40,7 +41,7 @@ public sealed class OpenAiSpeechClient(HttpClient client, IOptions<OpenAiOptions
         return result?.Text ?? throw new JsonException("Missing transcription text.");
     }
 
-    private HttpRequestMessage SpeechRequest(string text, string format)
+    private HttpRequestMessage SpeechRequest(string text, string format, Speaker? speaker = null)
     {
         var input = PersianPronunciation.Apply(text);
         var instructions = "متن را با تلفظ فارسی معیار ایران و با لحن طبیعی، صمیمی و محترمانهٔ یک اپراتور تلفنی بخوان. اعراب واژه‌ها را رعایت کن و بدون تغییر متن، روان و با مکث‌های کوتاه صحبت کن.";
@@ -51,27 +52,30 @@ public sealed class OpenAiSpeechClient(HttpClient client, IOptions<OpenAiOptions
         request.Content = JsonContent.Create(new
         {
             model = options.SpeechModel,
-            voice = options.Voice,
+            voice = speaker?.Voice ?? options.Voice,
             input,
             instructions,
-            speed = 1.18,
+            speed = speaker?.Speed ?? 1.18m,
             response_format = format
         });
         return request;
     }
 
-    public async Task StreamPcmAsync(string text, Func<Stream, CancellationToken, Task> play, CancellationToken token)
+    public async Task StreamPcmAsync(string text, Func<Stream, CancellationToken, Task> play, CancellationToken token, Speaker? speaker = null)
     {
-        using var request = SpeechRequest(text, "pcm");
+        using var request = SpeechRequest(text, "pcm", speaker);
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         response.EnsureSuccessStatusCode();
         await using var pcm = await response.Content.ReadAsStreamAsync(token);
         await play(pcm, token);
     }
 
-    public async Task<byte[]> SynthesizeAsync(string text, CancellationToken cancellationToken)
+    public async Task<byte[]> SynthesizeAsync(string text, CancellationToken cancellationToken) =>
+        await RenderAsync(text, cancellationToken, null);
+
+    public async Task<byte[]> RenderAsync(string text, CancellationToken cancellationToken, Speaker? speaker)
     {
-        using var request = SpeechRequest(text, "mp3");
+        using var request = SpeechRequest(text, "mp3", speaker);
         using var response = await client.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
         var audio = await response.Content.ReadAsByteArrayAsync(cancellationToken);

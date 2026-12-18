@@ -8,12 +8,22 @@ import tempfile
 
 CONF = Path("/etc/asterisk/extensions.conf")
 MARK = "; Ai1669 stream 620"
-BLOCK = """; Ai1669 stream 620 begin
+LEGACY = """; Ai1669 stream 620 begin
 exten => 620,1,Answer()
  same => n,Wait(1)
  same => n,Playback(/var/lib/asterisk/sounds/custom/ai1669-welcome)
  same => n,Playback(beep)
  same => n,AudioSocket(${UUID()},192.168.77.10:9092)
+ same => n,Hangup()
+; Ai1669 stream 620 end
+"""
+
+
+BLOCK = """; Ai1669 stream 620 begin
+exten => 620,1,Answer()
+ same => n,Wait(1)
+ same => n,Set(AIUUID=${UUID()})
+ same => n,AudioSocket(16690620${AIUUID:8},192.168.77.10:9092)
  same => n,Hangup()
 ; Ai1669 stream 620 end
 """
@@ -25,9 +35,10 @@ def edit(text, remove=False):
         raise ValueError("Expected one [pilot] context")
     pos = pilot[0].end()
     if MARK in text:
-        if not text.startswith(BLOCK, pos) or text.count(MARK) != 2:
+        existing = LEGACY if text.startswith(LEGACY, pos) else BLOCK
+        if not text.startswith(existing, pos) or text.count(MARK) != 2:
             raise ValueError("620 block was edited; refusing to overwrite")
-        return text[:pos] + text[pos + len(BLOCK):] if remove else text
+        return text[:pos] + ("" if remove else BLOCK) + text[pos + len(existing):]
     if remove:
         return text
     if re.search(r"(?mi)^\s*exten\s*=>\s*620\s*,", text):
@@ -76,7 +87,7 @@ def main(remove):
     if not any("WaitForNoise(" in line for line in original):
         raise SystemExit("610 V4 not found")
     if not remove:
-        if new != old and priorities("620"):
+        if MARK.encode() not in old and priorities("620"):
             raise SystemExit("620 is already routed")
         for module in ("res_audiosocket.so", "app_audiosocket.so", "func_uuid.so"):
             require_module(module)
@@ -89,7 +100,7 @@ def main(remove):
             raise RuntimeError("Unexpected change to 610")
         if remove and active:
             raise RuntimeError("620 still present")
-        if not remove and not any("AudioSocket(" in line and "192.168.77.10:9092" in line for line in active):
+        if not remove and not any("AudioSocket(" in line and "16690620" in line and "192.168.77.10:9092" in line for line in active):
             raise RuntimeError("620 did not load")
         print("620 removed" if remove else "620 OK", "- 610 unchanged")
     except BaseException:
