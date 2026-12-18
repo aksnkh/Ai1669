@@ -2,12 +2,15 @@ using System.Net;
 using CallCenter.Application.Abstractions;
 using CallCenter.Application.Services;
 using CallCenter.Application.UseCases;
+using CallCenter.Infrastructure.OpenAI;
+using CallCenter.Infrastructure.Streaming;
 
 namespace CallCenter.Controllers;
 
 public static class DashboardEndpoints
 {
     public sealed record DeviceInput(string? Name, bool Active);
+    public sealed record IntroInput(bool Enabled);
 
     public static void MapDashboard(this WebApplication app)
     {
@@ -26,6 +29,16 @@ public static class DashboardEndpoints
             return await next(context);
         });
         panel.MapGet("/", () => Results.File(Path.Combine(app.Environment.ContentRootPath, "Dashboard", "index.html"), "text/html; charset=utf-8"));
+        panel.MapGet("/api/intros", (ReplyIntros intros) => Results.Ok(intros.State()));
+        panel.MapPut("/api/intros", async (IntroInput input, ReplyIntros intros,
+            OpenAiSpeechClient speech, CancellationToken token) =>
+        {
+            await intros.SetAsync(input.Enabled, speech, token);
+            return Results.Ok(intros.State());
+        });
+        panel.MapGet("/api/intros/{index:int}", (int index, ReplyIntros intros) =>
+            intros.Preview(index) is string path ? Results.File(path, "audio/wav", enableRangeProcessing: true)
+                : Results.NotFound());
         panel.MapGet("/api/live", (VoiceHistory history, TestRecording recording, HttpResponse response) =>
         {
             response.Headers["X-Test-Recording"] = recording.State;

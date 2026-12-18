@@ -9,7 +9,7 @@ using CallCenter.Infrastructure.OpenAI;
 namespace CallCenter.Infrastructure.Streaming;
 
 internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, CheckVoiceCoverage coverage,
-    OpenAiSpeechClient speech, VoiceHistory history)
+    OpenAiSpeechClient speech, VoiceHistory history, ReplyIntros intros)
 {
     private volatile ChannelWriter<byte[]>? listening;
     private readonly SemaphoreSlim writeLock = new(1, 1);
@@ -100,7 +100,8 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Check
         finally { output.TryComplete(); }
     }
 
-    private async Task Play(Stream pcm, Action first, Action<long> finished, CancellationToken token)
+    private async Task Play(Stream pcm, Action first, Action<long> finished, CancellationToken token,
+        Task? preceding = null)
     {
         const int frameMs = 20;
         const int prebufferFrames = 10;
@@ -112,6 +113,8 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Check
         long due = 0, previous = 0, maxGap = 0;
         try
         {
+            // Read the main TTS stream ahead, but never mix it with the local intro.
+            if (preceding != null) await preceding;
             while (ready.Count > 0 || await frames.Reader.WaitToReadAsync(token))
             {
                 // Start with 200 ms, or the whole reply if shorter. Refill after a true underrun.
@@ -153,6 +156,8 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Check
             var clock = Stopwatch.StartNew();
             var row = new VoiceRequest(Guid.NewGuid(), DateTimeOffset.UtcNow, "۶۲۰", "در انتظار گفتار");
             history.Publish(row);
+            using var introLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+            Task intro = Task.CompletedTask;
             try
             {
                 var channel = Channel.CreateBounded<byte[]>(500);
@@ -172,6 +177,14 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Check
                 long start = clock.ElapsedMilliseconds;
                 row = row with { Transcript = text, Stage = "تشخیص شهر", Stt = start };
                 history.Publish(row);
+                long? introStart = null;
+                if (attempt == 1 && text.Length > 0 && intros.Pick() is { } clip)
+                {
+                    row = row with { Intro = clip.Text };
+                    var pcm = new MemoryStream(clip.Wave, 44, clip.Wave.Length - 44, writable: false);
+                    intro = Play(pcm, () => introStart = clock.ElapsedMilliseconds, _ => { }, introLifetime.Token);
+                    history.Publish(row);
+                }
                 var (status, message, city) = text.Length == 0
                     ? (CoverageStatus.NoSpeech, "صداتون رو واضح نشنیدم. می‌شه دوباره بگید؟", null)
                     : await coverage.GetReplyAsync(text, token);
@@ -187,14 +200,17 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Check
                 await speech.StreamPcmAsync(message, (pcm, ct) => Play(pcm, () =>
                 {
                     var now = clock.ElapsedMilliseconds;
-                    row = row with { Stage = "پخش زنده", Tts = now - start, FirstAudio = now - stoppedAt };
+                    row = row with { Stage = "پخش زنده", Tts = now - start, FirstAudio = (introStart ?? now) - stoppedAt };
                     history.Publish(row);
-                }, gap => row = row with { MaxGapMs = gap }, ct), output.Token);
+                }, gap => row = row with { MaxGapMs = gap }, ct, intro), output.Token);
                 history.Publish(row with { Stage = "تکمیل شد", Total = clock.ElapsedMilliseconds });
                 if (resolved) break;
             }
             catch
             {
+                introLifetime.Cancel();
+                try { await intro; }
+                catch (Exception) when (intro.IsCanceled || intro.IsFaulted) { /* Preserve original failure. */ }
                 history.Publish(row with { Stage = token.IsCancellationRequested ? "قطع تماس" : "خطا در " + row.Stage,
                     Total = clock.ElapsedMilliseconds });
                 throw;

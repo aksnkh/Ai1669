@@ -9,6 +9,7 @@ using CallCenter.Infrastructure.Repositories;
 using CallCenter.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddSingleton<CallCenter.Infrastructure.Streaming.ReplyIntros>();
 
 if (builder.Configuration.GetValue<bool>("Streaming620:Enabled"))
     builder.Services.AddHostedService<CallCenter.Infrastructure.Streaming.AudioSocketServer>();

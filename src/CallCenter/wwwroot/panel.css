@@ -48,3 +48,10 @@ audio{width:100%}
 svg{width:26px}nav button,.pill{font-size:11px;padding-inline:5px}
 .metrics{grid-template-columns:1fr 1fr}article{padding:15px}.line,.row{gap:6px;flex-wrap:wrap}time{display:none}
 }
+
+.introToggle{display:flex;align-items:center;gap:8px;cursor:pointer;font:inherit;color:inherit}
+#introEnabled{width:18px;height:18px;accent-color:#08786b;margin:0}
+#introState{color:#526579;font-size:12px;margin:6px 0}
+summary{cursor:pointer;color:#08786b}
+#introList>div{border-top:1px solid #edf1f4;padding:10px 0}
+#introList audio{display:block;height:38px;margin-top:6px}

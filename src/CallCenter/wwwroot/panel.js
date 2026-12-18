@@ -38,7 +38,7 @@ function show(item) {
     $('stage').className = item.stage.startsWith('خطا') ? 'pill bad' : 'pill good';
     $('heard').textContent = item.status === 'NoSpeech' ? 'گفتاری تشخیص داده نشد.' : item.transcript ?? '—';
     $('city').textContent = item.city || '—';
-    $('reply').textContent = item.reply || '—';
+    $('reply').textContent = [item.intro, item.reply].filter(Boolean).join(' ') || '—';
     $('coverage').textContent = statuses[item.status] || 'بدون نتیجه';
     $('coverage').className = 'pill ' + (item.status === 'Active' ? 'good' : item.status === 'Inactive' ? 'bad' : '');
     for (const key of ['stt','recognition','tts','total']) $(key).textContent = elapsed(item[key]);
@@ -235,3 +235,43 @@ function tab(catalog) {
 }
 $('monitor').onclick = () => tab(false);
 $('devices').onclick = () => tab(true);
+
+const introToggle = $('introEnabled');
+function renderIntros(data) {
+    introToggle.checked = data.enabled;
+    introToggle.disabled = false;
+    $('introState').textContent = data.enabled ? 'فعال برای تماس‌های بعدی' : 'غیرفعال';
+    $('introList').replaceChildren(...data.items.map(item => {
+        const part = element('div', item.text);
+        if (item.ready) {
+            const audio = document.createElement('audio');
+            audio.controls = true;
+            audio.preload = 'none';
+            audio.src = api + 'intros/' + item.index;
+            audio.setAttribute('aria-label', item.text);
+            audio.onplay = () => {
+                for (const other of $('introList').querySelectorAll('audio'))
+                    if (other !== audio) other.pause();
+            };
+            part.append(audio);
+        }
+        return part;
+    }));
+}
+introToggle.onchange = async () => {
+    const enabled = introToggle.checked;
+    introToggle.disabled = true;
+    $('introState').textContent = enabled ? 'در حال آماده‌سازی صداها…' : 'در حال ذخیره…';
+    try {
+        const response = await request(api + 'intros', {method:'PUT',
+            headers:{'X-Dashboard':'1','Content-Type':'application/json'}, body:JSON.stringify({enabled})});
+        renderIntros(await response.json());
+    } catch {
+        introToggle.checked = !enabled;
+        introToggle.disabled = false;
+        $('introState').textContent = 'ذخیره انجام نشد. اتصال OpenAI و دسترسی به پوشهٔ صداها را بررسی کنید.';
+    }
+};
+read('intros').then(renderIntros).catch(() => {
+    $('introState').textContent = 'تنظیمات خوانده نشد. صفحه را تازه کنید.';
+});

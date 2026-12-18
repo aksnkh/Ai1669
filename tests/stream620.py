@@ -9,6 +9,7 @@ import socket
 import struct
 import subprocess
 import threading
+import tempfile
 import time
 import urllib.request
 import uuid
@@ -20,6 +21,8 @@ turns = iter(["تهران", "تهران و شیراز", "شیراز", None, "", 
 first_packet = threading.Event()
 ready = threading.Event()
 path_log = []
+intros = ["بله، اجازه بدین بررسی کنم...", "یه لحظه لطف می‌کنین...", "خب، خدمتتون عرض کنم که...", "میگما"]
+generated = []
 transcripts = []
 
 
@@ -73,7 +76,8 @@ class Speech(http.server.BaseHTTPRequestHandler):
         assert self.path == "/v1/audio/speech"
         args = json.loads(raw)
         assert args["voice"] == "nova" and args["speed"] == 1.18
-        path_log.append(args)
+        if args["input"] not in intros:
+            path_log.append(args)
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")
         self.end_headers()
@@ -81,6 +85,10 @@ class Speech(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b"ID3")
             return
         assert args["response_format"] == "pcm"
+        if args["input"] in intros:
+            generated.append(args["input"])
+            self.wfile.write(struct.pack("<h", -4000) * 480 * 12)
+            return
         block = struct.pack("<h", 4000) * 480
         self.wfile.write(block[:151])
         self.wfile.write(block[151:])
@@ -104,7 +112,7 @@ def exact(sock, count):
     return data
 
 
-def call(turn_count):
+def call(turn_count, with_intro=False):
     with socket.create_connection(("127.0.0.1", 19092), timeout=6) as line:
         line.sendall(b"\x01\x00")
         line.sendall(b"\x10" + uuid.uuid4().bytes + b"\x10\x01\x40" + bytes(320))
@@ -119,13 +127,19 @@ def call(turn_count):
 
         threading.Thread(target=feed, daemon=True).start()
         count = 0
+        lead_frames = 0
         gaps = []
         while True:
             kind, length = struct.unpack(">BH", exact(line, 3))
             if kind == 0:
                 break
             assert kind == 16 and length == 320
-            if any(exact(line, length)):
+            data = exact(line, length)
+            if struct.unpack_from("<h", data, 318)[0] < 0:
+                assert count == 0
+                lead_frames += 1
+                continue
+            if any(data):
                 now = time.monotonic()
                 if count % 20 == 0:
                     first_packet.set()
@@ -135,6 +149,7 @@ def call(turn_count):
                 count += 1
         done.set()
         assert count == turn_count * 20, count
+        assert lead_frames == (12 if with_intro else 0)
         print("Max playback gap (ms):", round(max(gaps) * 1000))
         assert max(gaps) < .09, max(gaps)
     time.sleep(.25)
@@ -148,6 +163,7 @@ def run():
                Streaming620__MockEndpoint="ws://127.0.0.1:15183/v1/realtime?intent=transcription")
     url = "http://127.0.0.1:15181"
     with contextlib.ExitStack() as stack:
+        env["Streaming620__IntroDirectory"] = stack.enter_context(tempfile.TemporaryDirectory())
         httpd = stack.enter_context(http.server.ThreadingHTTPServer(("127.0.0.1", 15182), Speech))
         ws = stack.enter_context(serve(realtime, "127.0.0.1", 15183))
         for server in (httpd, ws):
@@ -165,8 +181,20 @@ def run():
                 time.sleep(.1)
         else:
             raise RuntimeError("Server startup failed")
+        def toggle(value):
+            req = urllib.request.Request(url+"/dashboard/api/intros", json.dumps({"enabled": value}).encode(),
+                {"Content-Type":"application/json","X-Dashboard":"1"}, method="PUT")
+            with urllib.request.urlopen(req) as response:
+                assert json.load(response)["enabled"] == value
         call(1)
-        call(2)
+        toggle(True)
+        assert generated == intros
+        with urllib.request.urlopen(url+"/dashboard/api/intros/0") as response:
+            assert response.read()[:4] == b"RIFF"
+        toggle(False)
+        toggle(True)
+        assert generated == intros
+        call(2, with_intro=True)
         call(3)
         assert len(transcripts) == 6 and len(path_log) == 6
         assert "خداحافظ" in path_log[-1]["input"]
@@ -175,6 +203,8 @@ def run():
         assert [x["status"] for x in reversed(rows)] == [
             "Active", "MultipleCities", "Inactive", "NoSpeech", "NoSpeech", "NoSpeech"]
         assert rows[2]["firstAudio"] is None
+        assert [x["intro"] for x in rows if x["intro"]] == [rows[4]["intro"]]
+        assert rows[4]["intro"] in intros
         assert all(0 < x["maxGapMs"] < 90 for x in rows)
         assert all(x["firstAudio"] is not None for x in rows if x is not rows[2])
         with socket.create_connection(("127.0.0.1", 19092), timeout=5) as line:
