@@ -37,7 +37,7 @@ public sealed partial class PersianCityMatcher
             || transcript.Contains($" {city}یم ", StringComparison.Ordinal);
     }
 
-    private static string Normalize(string value)
+    internal static string Normalize(string value)
     {
         var letters = new StringBuilder();
         foreach (var character in value.Normalize(NormalizationForm.FormKC))

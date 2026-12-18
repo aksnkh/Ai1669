@@ -50,6 +50,10 @@ var coverageDb = builder.Configuration.GetConnectionString("Coverage");
 builder.Services.AddSingleton<IDeviceStore>(string.IsNullOrWhiteSpace(coverageDb)
     ? new MemoryDeviceStore() : new SqlDeviceStore(coverageDb));
 builder.Services.AddScoped<ManageDevices>();
+builder.Services.AddSingleton<ICorrectionStore>(string.IsNullOrWhiteSpace(coverageDb)
+    ? new MemoryCorrectionStore() : new SqlCorrectionStore(coverageDb));
+builder.Services.AddSingleton<ManageCorrections>();
+if (!string.IsNullOrWhiteSpace(coverageDb)) builder.Services.AddHostedService<CorrectionLoader>();
 
 var app = builder.Build();
 

@@ -38,6 +38,8 @@ function show(item) {
     $('stage').className = item.stage.startsWith('خطا') ? 'pill bad' : 'pill good';
     $('heard').textContent = item.status === 'NoSpeech' ? 'گفتاری تشخیص داده نشد.' : item.transcript ?? '—';
     $('city').textContent = item.city || '—';
+    $('corrected').hidden = !item.correction;
+    $('corrected').textContent = item.correction ? 'اصلاح شنیدار به ' + item.correction : '';
     $('reply').textContent = [item.intro, item.reply].filter(Boolean).join(' ') || '—';
     $('coverage').textContent = statuses[item.status] || 'بدون نتیجه';
     $('coverage').className = 'pill ' + (item.status === 'Active' ? 'good' : item.status === 'Inactive' ? 'bad' : '');
@@ -54,7 +56,12 @@ function render() {
             element('span', (item.transcript || item.stage).slice(0,42)),
             element('b',item.city || '—'), element('small',item.stage.startsWith('خطا') ? item.stage : statuses[item.status] || item.stage));
         row.onclick = () => { selected = item.id; show(item); window.scrollTo(0,0); };
-        return row;
+        if (!item.transcript?.trim() || item.total == null) return row;
+        const group = element('div','','historyActions');
+        const fix = element('button','اصلاح شنیدار');
+        fix.onclick = () => openRules(item.transcript);
+        group.append(row, fix);
+        return group;
     }));
 }
 let sampleState;
@@ -227,6 +234,8 @@ $('edit').onsubmit = event => {
     write(editing ? 'PUT' : 'POST',editing,JSON.stringify({name:$('name').value,active:$('active').checked}));
 };
 function tab(catalog) {
+    $('rules').hidden = true;
+    $('corrections').setAttribute('aria-pressed', false);
     $('home').hidden = catalog;
     $('catalog').hidden = !catalog;
     $('devices').setAttribute('aria-pressed',catalog);
@@ -275,3 +284,81 @@ introToggle.onchange = async () => {
 read('intros').then(renderIntros).catch(() => {
     $('introState').textContent = 'تنظیمات خوانده نشد. صفحه را تازه کنید.';
 });
+
+let ruleId = null;
+const rulePath = 'corrections';
+function ruleMessage(message, error = false) {
+    $('ruleResult').className = error ? 'danger' : '';
+    $('ruleResult').textContent = message;
+}
+function fillRule(rule = {}) {
+    ruleId = rule.id || null;
+    $('phrase').value = rule.heard || '';
+    $('destination').value = rule.cityId || '';
+    $('inSentences').checked = !!rule.inSentences;
+    $('ruleTitle').textContent = ruleId ? 'ویرایش اصلاح' : 'اصلاح جدید';
+    $('ruleCancel').textContent = ruleId ? 'انصراف' : 'پاک کردن';
+    ruleMessage('');
+}
+async function loadRules() {
+    const data = await read(rulePath);
+    $('ruleStorage').textContent = data.persistent ? 'SQL Server متصل' : 'آزمایشی • با توقف برنامه پاک می‌شود';
+    $('ruleStorage').className = data.persistent ? 'pill good' : 'pill bad';
+    $('ruleList').replaceChildren(...data.items.map(rule => {
+        const row = element('div','','row');
+        const edit = element('button','ویرایش');
+        const remove = element('button','حذف','danger');
+        edit.onclick = () => { fillRule(rule); $('phrase').focus(); };
+        remove.onclick = () => {
+            if (confirm('اصلاح «' + rule.heard + '» حذف شود؟')) changeRule('DELETE',rule.id);
+        };
+        const city = Array.from($('destination').options).find(o => o.value === String(rule.cityId));
+        row.append(element('span',rule.heard + ' ← ' + (city?.text || 'شهر نامعتبر')),
+            element('small',rule.inSentences ? 'عبارت و جملهٔ معرفی' : 'کل عبارت'), edit, remove);
+        return row;
+    }));
+    return data.items;
+}
+async function openRules(heard = '') {
+    $('home').hidden = $('catalog').hidden = true;
+    $('rules').hidden = false;
+    for (const id of ['monitor','devices','corrections'])
+        $(id).setAttribute('aria-pressed',id === 'corrections');
+    window.scrollTo(0,0);
+    $('ruleSave').disabled = true;
+    $('ruleStorage').textContent = 'در حال اتصال…';
+    $('ruleList').replaceChildren();
+    fillRule({heard});
+    try {
+        const cities = await read('cities');
+        $('destination').replaceChildren(new Option('انتخاب شهر',''),
+            ...cities.map(c => new Option(c.cityName,c.cityId)));
+        const rules = await loadRules();
+        const existing = rules.find(r => r.heard === heard.trim());
+        if (existing) fillRule(existing);
+        $('ruleSave').disabled = false;
+        if (heard) $('phrase').focus();
+    } catch {
+        $('ruleStorage').textContent = 'اتصال برقرار نشد';
+        ruleMessage('اتصال به پایگاه داده و جدول CityCorrections را بررسی کنید.',true);
+    }
+}
+async function changeRule(method,id,body) {
+    $('ruleSave').disabled = true;
+    try {
+        await request(api + rulePath + (id ? '/' + id : ''), {method,body,
+            headers:{'X-Dashboard':'1','Content-Type':'application/json'}});
+        fillRule();
+        await loadRules();
+        ruleMessage(method === 'DELETE' ? 'اصلاح حذف شد.' : 'اصلاح برای پاسخ‌های بعدی ۶۲۰ ثبت شد.');
+    } catch (e) { ruleMessage(e.message,true); }
+    finally { $('ruleSave').disabled = false; }
+}
+$('ruleForm').onsubmit = event => {
+    event.preventDefault();
+    changeRule(ruleId ? 'PUT' : 'POST',ruleId,JSON.stringify({
+        heard:$('phrase').value, cityId:Number($('destination').value), inSentences:$('inSentences').checked
+    }));
+};
+$('ruleCancel').onclick = () => fillRule();
+$('corrections').onclick = () => openRules();

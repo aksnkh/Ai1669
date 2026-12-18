@@ -11,6 +11,7 @@
 <header><nav>
 <strong><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#08786b"/><path stroke="white" fill="none" stroke-width="3" stroke-linecap="round" d="M9 18v4m5-9v14m6-19v24m6-18v12m5-9v6"/></svg>آچار سرویس</strong>
 <button id="monitor" aria-pressed="true">پایش زنده</button>
+<button id="corrections" aria-pressed="false">مدیریت شنیدارها</button>
 <button id="devices" aria-pressed="false">دستگاه‌ها</button>
 <span id="online" class="pill">اتصال به API…</span>
 </nav></header>
@@ -22,6 +23,7 @@
 <article>
 <div class="line"><h2 id="heading">آخرین درخواست</h2><button id="back" hidden>بازگشت به زنده</button><span class="pill" id="stage">در انتظار</span></div>
 <div class="speech"><small>متن دریافت‌شده</small><p id="heard">برای شروع یک تماس بگیرید یا پنل را آزمایش کنید.</p>
+<p id="corrected" class="pill good" hidden></p>
 <small>پاسخ اپراتور</small><p id="reply">—</p></div>
 <div class="line"><span>شهر شناسایی‌شده　<b id="city">—</b></span><span id="coverage" class="pill">بدون نتیجه</span></div>
 <div class="metrics">
@@ -66,4 +68,26 @@
 <p role="alert" id="error"></p><div id="list"></div>
 </article>
 <small>فهرست دستگاه‌ها فعلاً مستقل از پاسخ تلفنی است.</small></section>
+<section id="rules" hidden>
+<div class="line"><h1>مدیریت شنیدارها</h1><span id="ruleStorage" class="pill"></span></div>
+<div class="grid">
+<article>
+<div class="line"><h2>اصلاح‌های تأییدشده</h2><small>داخلی ۶۲۰</small></div>
+<div id="ruleList"></div>
+</article>
+<aside><article>
+<h2 id="ruleTitle">اصلاح جدید</h2>
+<form id="ruleForm">
+<label for="phrase">عبارت شنیده‌شده</label>
+<input id="phrase" maxlength="120" required placeholder="مثلاً گیراد" autocomplete="off">
+<label for="destination">شهر صحیح</label>
+<select id="destination" required><option value="">انتخاب شهر</option></select>
+<label><input id="inSentences" type="checkbox"> در جملهٔ معرفی شهر هم اعمال شود</label>
+<small>پیش‌فرض فقط کل عبارت است. با تیک بالا «سلام، من از گیراد تماس می‌گیرم» هم تطبیق دارد.</small>
+<div class="actions"><button id="ruleSave" class="primary" disabled>تأیید و ذخیره</button><button id="ruleCancel" type="button">پاک کردن</button></div>
+</form>
+<p id="ruleResult" role="status"></p>
+<small>فقط عبارت لازم را ثبت کنید. متن تماس‌های قبلی تغییر نمی‌کند.</small>
+</article></aside>
+</div></section>
 </main></body></html>

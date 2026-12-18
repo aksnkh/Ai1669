@@ -9,7 +9,7 @@ using CallCenter.Infrastructure.OpenAI;
 namespace CallCenter.Infrastructure.Streaming;
 
 internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, CheckVoiceCoverage coverage,
-    OpenAiSpeechClient speech, VoiceHistory history, ReplyIntros intros)
+    OpenAiSpeechClient speech, VoiceHistory history, ReplyIntros intros, ManageCorrections corrections)
 {
     private volatile ChannelWriter<byte[]>? listening;
     private readonly SemaphoreSlim writeLock = new(1, 1);
@@ -185,14 +185,15 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Check
                     intro = Play(pcm, () => introStart = clock.ElapsedMilliseconds, _ => { }, introLifetime.Token);
                     history.Publish(row);
                 }
+                var correction = corrections.Match(text);
                 var (status, message, city) = text.Length == 0
                     ? (CoverageStatus.NoSpeech, "صداتون رو واضح نشنیدم. می‌شه دوباره بگید؟", null)
-                    : await coverage.GetReplyAsync(text, token);
+                    : await coverage.GetReplyAsync(correction?.CityName ?? text, token);
                 bool resolved = status is CoverageStatus.Active or CoverageStatus.Inactive;
                 if (!resolved && attempt == 3)
                     message = "متأسفم، نتونستم شهر رو تشخیص بدم. لطفاً دوباره تماس بگیرید. خداحافظ.";
                 row = row with { Stage = "تولید صدا", Recognition = clock.ElapsedMilliseconds - start,
-                    City = city, Status = status.ToString(), Reply = message };
+                    City = city, Status = status.ToString(), Reply = message, Correction = correction?.CityName };
                 history.Publish(row);
                 start = clock.ElapsedMilliseconds;
                 using var output = CancellationTokenSource.CreateLinkedTokenSource(token);

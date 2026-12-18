@@ -55,3 +55,24 @@ svg{width:26px}nav button,.pill{font-size:11px;padding-inline:5px}
 summary{cursor:pointer;color:#08786b}
 #introList>div{border-top:1px solid #edf1f4;padding:10px 0}
 #introList audio{display:block;height:38px;margin-top:6px}
+
+[hidden]{display:none!important}
+.historyActions{display:flex;align-items:baseline;gap:12px}
+.historyActions .row{flex:1;min-width:0}
+.historyActions>button:last-child{padding:5px 9px;color:#08786b;font-size:12px}
+#ruleForm{display:grid;gap:9px;margin:16px 0}
+#ruleForm input:not([type=checkbox]),#ruleForm select{border:1px solid #cfdae2;padding:10px;border-radius:10px;background:#fbfcfe;font:inherit;color:inherit;width:100%;min-width:0}
+#ruleForm input[type=checkbox]{accent-color:#08786b}
+#ruleList:empty:after{content:"هنوز اصلاحی ثبت نشده است.";display:block;text-align:center;padding:38px 0;color:#526579}
+#rules article{align-self:start}
+#rules .row{flex-wrap:wrap}
+#ruleResult{margin-top:12px}
+@media(max-width:600px){
+nav{flex-wrap:wrap;height:auto;gap:0 12px;padding-top:10px}
+nav strong{order:-2}#online{order:-1}nav button{height:44px}
+nav #monitor{margin-inline-start:0}
+nav:before{content:"";flex-basis:100%}
+.historyActions{align-items:center}
+#rules .grid{display:flex;flex-direction:column-reverse}
+#rules article,#rules aside{width:100%}
+}

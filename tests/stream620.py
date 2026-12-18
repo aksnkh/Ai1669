@@ -17,7 +17,7 @@ from websockets.sync.server import serve
 from websockets.exceptions import ConnectionClosed
 
 ROOT = Path(__file__).resolve().parents[1]
-turns = iter(["تهران", "تهران و شیراز", "شیراز", None, "", ""])
+turns = iter(["تهران", "تهران و شیراز", "گیراد", None, "", ""])
 first_packet = threading.Event()
 ready = threading.Event()
 path_log = []
@@ -159,6 +159,7 @@ def call(turn_count, with_intro=False):
 
 def run():
     env = dict(os.environ, ASPNETCORE_ENVIRONMENT="Development",
+               ConnectionStrings__Coverage="",
                OpenAI__ApiKey="mock", OpenAI__BaseUrl="http://127.0.0.1:15182/v1/",
                Streaming620__Enabled="true", Streaming620__Bind="127.0.0.1",
                Streaming620__Peer="127.0.0.1", Streaming620__Port="19092",
@@ -189,6 +190,11 @@ def run():
             with urllib.request.urlopen(req) as response:
                 assert json.load(response)["enabled"] == value
         call(1)
+        req = urllib.request.Request(url+"/dashboard/api/corrections",
+            json.dumps(dict(heard="گیراد", cityId=3, inSentences=False)).encode(),
+            {"Content-Type":"application/json","X-Dashboard":"1"}, method="POST")
+        with urllib.request.urlopen(req) as res:
+            assert res.status == 204
         toggle(True)
         assert generated == intros
         with urllib.request.urlopen(url+"/dashboard/api/intros/0") as response:
@@ -205,6 +211,7 @@ def run():
         assert [x["status"] for x in reversed(rows)] == [
             "Active", "MultipleCities", "Inactive", "NoSpeech", "NoSpeech", "NoSpeech"]
         assert rows[2]["firstAudio"] is None
+        assert rows[3]["transcript"] == "گیراد" and rows[3]["correction"] == rows[3]["city"] == "شیراز"
         assert [x["intro"] for x in rows if x["intro"]] == [rows[4]["intro"]]
         assert rows[4]["intro"] in intros
         assert all(0 < x["maxGapMs"] < 90 for x in rows)

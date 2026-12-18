@@ -29,6 +29,33 @@ if (matcher.KeepMentionedNames("از تبریز تماس می‌گیرم", ["ش�
     throw new InvalidOperationException("Accepted an unmentioned city.");
 Console.WriteLine("City matching checks passed.");
 
+var ruleStore = new MemoryCorrectionStore();
+var rules = new ManageCorrections(ruleStore, new InMemoryCityRepository(), matcher);
+await rules.SaveAsync(0, "گيراد", 3, true, default);
+await rules.SaveAsync(0, "ایراد", 3, false, default);
+if (rules.Match("گیراد!")?.CityName != "شیراز"
+    || rules.Match("سلام، من از گیراد تماس می‌گیرم.")?.CityName != "شیراز"
+    || rules.Match("یخچالم ایراد داره") != null || rules.Match("از ایراد تماس میگیرم") != null
+    || rules.Match("تهران و گیراد") != null || rules.Match("هرات") != null)
+    throw new InvalidOperationException("City correction context failed.");
+try
+{
+    await rules.SaveAsync(0, "تهران", 3, false, default);
+    throw new InvalidOperationException("Known city was overridden.");
+}
+catch (ArgumentException) { }
+try
+{
+    await rules.SaveAsync(0, "گیراد.", 2, false, default);
+    throw new InvalidOperationException("Repeated correction accepted.");
+}
+catch (DuplicateCorrectionException) { }
+await rules.SaveAsync(1, "گیراد", 2, false, default);
+if (rules.Match("گیراد")?.CityName != "تهران" || !await rules.DeleteAsync(1, default)
+    || rules.Match("گیراد") != null)
+    throw new InvalidOperationException("Correction update or removal failed.");
+Console.WriteLine("City correction checks passed.");
+
 var history = new VoiceHistory(true);
 var disabled = new VoiceHistory(false);
 for (var i = 0; i < 21; i++)

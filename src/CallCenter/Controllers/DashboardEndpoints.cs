@@ -11,6 +11,7 @@ public static class DashboardEndpoints
 {
     public sealed record DeviceInput(string? Name, bool Active);
     public sealed record IntroInput(bool Enabled);
+    public sealed record CorrectionInput(string? Heard, int CityId, bool InSentences);
 
     public static void MapDashboard(this WebApplication app)
     {
@@ -53,6 +54,14 @@ public static class DashboardEndpoints
                 ? Results.File(bytes, "audio/wav", enableRangeProcessing: true) : Results.NotFound();
         });
         panel.MapGet("/api/cities", (ICityRepository cities, CancellationToken token) => cities.GetCitiesAsync(token));
+        panel.MapGet("/api/corrections", async (ManageCorrections rules, IDeviceStore devices, CancellationToken token) =>
+            Results.Ok(new { devices.Persistent, items = await rules.RefreshAsync(token) }));
+        panel.MapPost("/api/corrections", (CorrectionInput input, ManageCorrections rules, CancellationToken token) =>
+            SaveCorrection(rules, 0, input, token));
+        panel.MapPut("/api/corrections/{id:int:min(1)}", (int id, CorrectionInput input, ManageCorrections rules, CancellationToken token) =>
+            SaveCorrection(rules, id, input, token));
+        panel.MapDelete("/api/corrections/{id:int:min(1)}", async (int id, ManageCorrections rules, CancellationToken token) =>
+            await rules.DeleteAsync(id, token) ? Results.NoContent() : Results.NotFound());
         panel.MapGet("/api/devices", async (IDeviceStore devices, CancellationToken token) =>
             Results.Ok(new { devices.Persistent, items = await devices.ListAsync(token) }));
         panel.MapPost("/api/devices", (DeviceInput input, ManageDevices service, CancellationToken token) =>
@@ -61,6 +70,20 @@ public static class DashboardEndpoints
             Save(service, id, input, token));
         panel.MapDelete("/api/devices/{id:int}", async (int id, IDeviceStore devices, CancellationToken token) =>
             await devices.DeleteAsync(id, token) ? Results.NoContent() : Results.NotFound());
+    }
+
+    private static async Task<IResult> SaveCorrection(ManageCorrections rules, int id, CorrectionInput input, CancellationToken token)
+    {
+        try
+        {
+            return await rules.SaveAsync(id, input.Heard, input.CityId, input.InSentences, token)
+                ? Results.NoContent() : Results.NotFound();
+        }
+        catch (ArgumentException error) { return Results.Problem(error.Message, statusCode: 400); }
+        catch (DuplicateCorrectionException)
+        {
+            return Results.Problem("این شنیدار قبلاً ثبت شده است. آن را ویرایش کنید.", statusCode: 409);
+        }
     }
 
     private static async Task<IResult> Save(ManageDevices service, int? id, DeviceInput input, CancellationToken token)
