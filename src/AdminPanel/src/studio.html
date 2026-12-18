@@ -1,0 +1,72 @@
+<h1>{{title}}</h1>
+<article>
+  @switch(path){ @case('intros'){
+  <p>
+    فقط پیش از اولین پاسخ داخلی ۶۲۰، یکی از پیام‌ها به‌صورت تصادفی پخش می‌شود.
+    تولید اولیه صداها از اعتبار OpenAI استفاده می‌کند.
+  </p>
+  @if(intros();as data){
+  <label
+    ><input
+      type="checkbox"
+      #toggle
+      [checked]="data.enabled"
+      [disabled]="busy()"
+      (change)="intro(toggle.checked);toggle.checked=data.enabled"
+    />
+    ابتدای پاسخ · {{data.enabled?'فعال':'غیرفعال'}}</label
+  >
+  @for(i of data.items;track i.index){
+  <div class="row">
+    <b>{{i.text}}</b>@if(i.ready){<audio
+      #player
+      controls
+      preload="none"
+      [attr.aria-label]="i.text"
+      (play)="play(player)"
+      [src]="api+'intros/'+i.index"
+    ></audio
+    >}@else{<small>آماده نشده</small>}
+  </div>
+  } }@else if(!busy()){<button (click)="intro()">تلاش دوباره</button>}}
+  @case('sample'){ @let s=live.sample();
+  <p>
+    فقط برای تماس آزمایشی خودتان. یک فایل WAV تا پنج دقیقه در حافظه می‌ماند.
+  </p>
+  @if(s==='armed'){
+  <p>تا دو دقیقه منتظر صدای ورودی هستیم. با ۶۱۰ تماس بگیرید.</p>
+  } @else if(s&&s!=='off'){
+  <p>صدای ورودی {{sampleTime()}}</p>
+  <audio controls [src]="api+'sample/'+s"></audio>}
+  <button [disabled]="busy()||!s||!live.online()" (click)="capture()">
+    {{!s?'دریافت وضعیت…':s==='off'?'گرفتن نمونه بعدی':s==='armed'?'لغو':'حذف
+    نمونه'}}</button
+  >} @case('test'){
+  <label
+    >جمله آزمایشی<textarea
+      rows="4"
+      placeholder="سلام، از تهران تماس می‌گیرم."
+      [(ngModel)]="text"
+    ></textarea>
+  </label>
+  <p>آزمایش‌ها از اعتبار OpenAI استفاده می‌کنند.</p>
+  <div class="line">
+    <button
+      class="primary"
+      [disabled]="busy()||recording()||!text.trim()"
+      (click)="test()"
+    >
+      ارسال متن
+    </button>
+    <button [disabled]="busy()" (click)="mic()">
+      {{recording()?'توقف و ارسال':'ضبط صدا'}}
+    </button>
+    @if(recording()){<small>در حال ضبط · حداکثر ۲۰ ثانیه</small>}
+  </div>
+  @if(audio()&&!recording()){<audio controls [src]="audio()"></audio
+  ><a href="#/live">مشاهده نتیجه در پایش زنده ←</a>}}} @if(busy()){
+  <p role="status">در حال پردازش…</p>
+  } @if(note()){
+  <p role="alert">{{note()}}</p>
+  }
+</article>

@@ -1,0 +1,14 @@
+{
+  "/dashboard/api/**": {
+    "target": "http://127.0.0.1:5080",
+    "changeOrigin": true
+  },
+  "/api/voice-coverage": {
+    "target": "http://127.0.0.1:5080",
+    "changeOrigin": true
+  },
+  "/api/voice-coverage/**": {
+    "target": "http://127.0.0.1:5080",
+    "changeOrigin": true
+  }
+}

@@ -1,0 +1,95 @@
+<h1>{{title}}</h1>
+@if(error()){
+<p role="alert">{{error()}} <button (click)="load()">تلاش دوباره</button></p>
+} @if(path==='cities'){
+<article>
+  <h2>وضعیت پوشش</h2>
+  <small>فهرست ثابت نسخه آزمایشی</small> @for(c of cities();track c.cityId){
+  <div class="row">
+    <b>{{c.cityName}}</b
+    ><span class="pill" [class.bad]="!c.isActive"
+      >{{c.isActive?'فعال':'غیرفعال'}}</span
+    >
+  </div>
+  }
+</article>
+}@else{
+<article>
+  <div class="line">
+    <h2>{{draft.id?'ویرایش':'افزودن'}} {{rules?'اصلاح شنیدار':'دستگاه'}}</h2>
+    <small>{{storage()}}</small>
+  </div>
+  <form (ngSubmit)="save()">
+    <fieldset [disabled]="busy()||!storage()">
+      @if(rules){
+      <label
+        >عبارت شنیده‌شده<input
+          required
+          name="heard"
+          maxlength="120"
+          [(ngModel)]="draft.heard"
+      /></label>
+      <label
+        >شهر مقصد<select required name="city" [(ngModel)]="draft.cityId">
+          <option [ngValue]="undefined">انتخاب شهر</option>
+          @for(c of cities();track c.cityId){
+          <option [ngValue]="c.cityId">{{c.cityName}}</option>
+          }
+        </select></label
+      >
+      <label
+        ><input
+          type="checkbox"
+          name="sentence"
+          [(ngModel)]="draft.inSentences"
+        />تطبیق در جمله معرفی شهر</label
+      >
+      <small
+        >فقط داخلی ۶۲۰ · برای تطبیق در جمله، فقط نام شنیده‌شده را بنویسید. متن
+        اصلی در تاریخچه حفظ می‌شود.</small
+      >
+      }@else{
+      <label
+        >نام دستگاه<input
+          required
+          name="name"
+          maxlength="80"
+          [(ngModel)]="draft.name"
+      /></label>
+      <label
+        ><input
+          name="active"
+          type="checkbox"
+          [(ngModel)]="draft.active"
+        />فعال</label
+      >}
+      <div class="line">
+        <button class="primary">
+          {{draft.id?'ذخیره':rules?'ثبت اصلاح':'افزودن دستگاه'}}</button
+        ><button type="button" (click)="edit()">
+          {{draft.id?'انصراف':'پاک کردن'}}</button
+        ><span role="status">{{notice()}}</span>
+      </div>
+    </fieldset>
+  </form>
+</article>
+<article>
+  <h2>فهرست {{title}}</h2>
+  @for(i of items();track i.id){
+  <div class="row">
+    <b>{{rules?i.heard+' ← '+city(i.cityId):i.name}}</b
+    ><small
+      >{{rules?(i.inSentences?'عبارت و جمله معرفی':'کل
+      عبارت'):(i.active?'فعال':'غیرفعال')}}</small
+    >
+    <button [disabled]="busy()" (click)="edit(i)">ویرایش</button
+    ><button [disabled]="busy()" class="danger" (click)="save(i)">حذف</button>
+  </div>
+  }@empty{
+  <p>
+    {{busy()?'در حال دریافت…':storage()?'هنوز موردی ثبت نشده است.':'اطلاعات در
+    دسترس نیست.'}}
+  </p>
+  }
+</article>
+}

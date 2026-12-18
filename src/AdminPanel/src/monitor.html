@@ -1,0 +1,86 @@
+<h1>{{history?'تاریخچه درخواست‌ها':'پایش زنده'}}</h1>
+@if(!history){ @if(item();as e){ @let stream=e.source==='۶۲۰';
+<article>
+  <div class="line">
+    <h2>
+      {{live.selected()===e.id?'جزئیات درخواست':'آخرین درخواست'}} · {{e.source}}
+    </h2>
+    <small>{{time(e.started)}}</small
+    ><span class="pill" [class.bad]="e.stage.startsWith('خطا')"
+      >{{e.stage}}</span
+    >
+    @if(live.selected()){<button (click)="live.selected.set('')">
+      بازگشت به آخرین درخواست</button
+    >}
+  </div>
+  <section>
+    <small>متن دریافت‌شده</small>
+    <p>{{e.status==='NoSpeech'?'گفتاری تشخیص داده نشد.':e.transcript||'—'}}</p>
+    <small>پاسخ اپراتور</small>
+    <p>{{e.intro}} {{e.reply||'—'}}</p>
+  </section>
+  <div class="line">
+    شهر شناسایی‌شده <b>{{e.city||'—'}}</b
+    ><span class="pill" [class.bad]="e.status==='Inactive'"
+      >{{labels[e.status||'']||'بدون نتیجه'}}</span
+    >
+    @if(e.correction){<small>اصلاح شنیدار به {{e.correction}}</small>}
+  </div>
+  <div class="metrics">
+    @for(m of [{name:stream?'شنیدن و رونویسی':'گفتار به
+    متن',v:e.stt},{name:'تشخیص شهر',v:e.recognition},{name:stream?'شروع تولید تا
+    پخش':'تولید صدا',v:e.tts},{name:stream?'کل نوبت':'زمان کل
+    API',v:e.total}];track m.name){
+    <div><small>{{m.name}}</small><b>{{elapsed(m.v)}}</b></div>
+    }
+  </div>
+  @if(stream){<small
+    >پایان گفتار تا اولین بسته پاسخ · {{elapsed(e.firstAudio)}}
+    @if(e.maxGapMs!=null){ | بیشترین فاصله بسته‌ها · {{fa(e.maxGapMs)}}
+    میلی‌ثانیه}</small
+  >}
+</article>
+}@else{
+<article class="empty">
+  <svg width="140" height="62" aria-hidden="true">
+    @for(h of [6,14,24,12,32,49,22,10,38,56,28,12,24,14,6];track $index){
+    <rect
+      [attr.x]="$index*9+5"
+      [attr.y]="31-h/2"
+      width="5"
+      [attr.height]="h"
+      rx="3"
+      fill="currentColor"
+    />
+    }
+  </svg>
+  <h2>
+    {{live.online()?'در انتظار اولین درخواست':'در انتظار اتصال به سرویس'}}
+  </h2>
+  <a href="#/test">آزمایش اپراتور ←</a>
+</article>
+}}
+<article>
+  <div class="line">
+    <h2>درخواست‌های اخیر</h2>
+    <small>حداکثر ۲۰ مورد</small>@if(!history){<a href="#/history"
+      >مشاهده همه ←</a
+    >}
+  </div>
+  @for(r of live.rows().slice(0,history?20:5);track r.id){
+  <div class="row">
+    <button class="entry" (click)="view(r)">
+      <small>{{time(r.started)}} · {{r.source}}</small
+      ><span>{{r.transcript||r.stage}}</span><b>{{r.city||'—'}}</b
+      ><small
+        >{{r.stage.startsWith('خطا')?r.stage:labels[r.status||'']||r.stage}}</small
+      >
+    </button>
+    @if(r.transcript?.trim()&&r.total!=null){<button (click)="fix(r)">
+      اصلاح شنیدار</button
+    >}
+  </div>
+  }@empty{
+  <p>هنوز درخواستی ثبت نشده است.</p>
+  }
+</article>
