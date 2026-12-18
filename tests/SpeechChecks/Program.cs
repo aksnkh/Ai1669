@@ -1,0 +1,27 @@
+using System.Net;
+using System.Text.Json;
+using CallCenter.Configuration;
+using CallCenter.Infrastructure.OpenAI;
+using Microsoft.Extensions.Options;
+
+using var http = new HttpClient(new SpeechHandler()) { BaseAddress = new Uri("https://example.invalid/") };
+var speech = new OpenAiSpeechClient(http, Options.Create(new OpenAiOptions { ApiKey = "test" }));
+await speech.SynthesizeAsync("خدمات، توی تهران خدمات داریم. خدماتی خَدَمات", CancellationToken.None);
+Console.WriteLine("Speech request checks passed.");
+
+sealed class SpeechHandler : HttpMessageHandler
+{
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+        var body = json.RootElement;
+        if (request.RequestUri!.AbsolutePath != "/audio/speech" ||
+            body.GetProperty("input").GetString() != "خَدَمات، توی تهران خَدَمات داریم. خدماتی خَدَمات" ||
+            body.GetProperty("voice").GetString() != "nova" ||
+            body.GetProperty("speed").GetDouble() != 1.18 ||
+            !body.GetProperty("instructions").GetString()!.Contains("فارسی معیار ایران"))
+            throw new InvalidOperationException("Unexpected Persian speech request.");
+
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1]) };
+    }
+}

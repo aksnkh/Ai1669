@@ -43,8 +43,8 @@ public sealed class OpenAiSpeechClient(HttpClient client, IOptions<OpenAiOptions
         {
             model = options.SpeechModel,
             voice = options.Voice,
-            input = text,
-            instructions = "Speak like a friendly Iranian woman working as a phone agent in everyday, conversational Persian. Use a brisk, natural pace and avoid long pauses. Read the text as written.",
+            input = PersianPronunciation.Apply(text),
+            instructions = "متن را با تلفظ فارسی معیار ایران و با لحن طبیعی، صمیمی و محترمانهٔ یک اپراتور تلفنی بخوان. اعراب واژه‌ها را رعایت کن و بدون تغییر متن، روان و با مکث‌های کوتاه صحبت کن.",
             speed = 1.18,
             response_format = "mp3"
         });
