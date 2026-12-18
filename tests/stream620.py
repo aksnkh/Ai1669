@@ -1,0 +1,186 @@
+"""Run after dotnet build. Python 3.11+ and websockets >= 13. No external API."""
+import base64
+import contextlib
+import http.server
+import json
+import os
+from pathlib import Path
+import socket
+import struct
+import subprocess
+import threading
+import time
+import urllib.request
+import uuid
+from websockets.sync.server import serve
+from websockets.exceptions import ConnectionClosed
+
+ROOT = Path(__file__).resolve().parents[1]
+turns = iter(["تهران", "تهران و شیراز", "شیراز", None, "", ""])
+first_packet = threading.Event()
+ready = threading.Event()
+path_log = []
+transcripts = []
+
+
+def realtime(ws):
+    assert ws.request.path == "/v1/realtime?intent=transcription"
+    assert ws.request.headers["Authorization"] == "Bearer mock"
+    config = json.loads(ws.recv(timeout=5))
+    assert config["type"] == "session.update"
+    audio = config["session"]["audio"]["input"]
+    assert audio["format"]["rate"] == 24000 and audio["transcription"]["language"] == "fa"
+    ws.send('{"type":"session.updated"}')
+    if len(transcripts) == 6:
+        ready.set()
+        with contextlib.suppress(ConnectionClosed):
+            ws.recv(timeout=5)
+        return
+    data = json.loads(ws.recv(timeout=5))
+    assert data["type"] == "input_audio_buffer.append"
+    assert len(base64.b64decode(data["audio"])) == 960
+    text = next(turns)
+    transcripts.append(text)
+    if text is None:
+        # No VAD events: timeout must cause a retry, not a city guess.
+        with contextlib.suppress(ConnectionClosed):
+            while True:
+                ws.recv(timeout=10)
+        return
+    for event in ("input_audio_buffer.speech_started", "input_audio_buffer.speech_stopped"):
+        ws.send(json.dumps(dict(type=event, item_id="test")))
+    prefix = "conversation.item.input_audio_transcription."
+    ws.send(json.dumps(dict(type=prefix+"delta", item_id="test", delta=text)))
+    ws.send(json.dumps(dict(type=prefix+"completed", item_id="test", transcript=text)))
+
+
+class Speech(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        raw = b""
+        if self.headers.get("Transfer-Encoding") == "chunked":
+            while size := int(self.rfile.readline(), 16):
+                raw += self.rfile.read(size)
+                self.rfile.read(2)
+        else:
+            raw = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/v1/audio/transcriptions":
+            assert b"RIFF" in raw
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"text":"تهران"}).encode())
+            return
+        assert self.path == "/v1/audio/speech"
+        args = json.loads(raw)
+        assert args["voice"] == "nova" and args["speed"] == 1.18
+        path_log.append(args)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.end_headers()
+        if args["response_format"] == "mp3":
+            self.wfile.write(b"ID3")
+            return
+        assert args["response_format"] == "pcm"
+        block = struct.pack("<h", 4000) * 480
+        self.wfile.write(block[:151])
+        self.wfile.write(block[151:])
+        self.wfile.flush()
+        # Do not finish the HTTP response until we receive audio on the telephone.
+        assert first_packet.wait(4)
+        first_packet.clear()
+        self.wfile.write(block * 4)
+
+
+def exact(sock, count):
+    data = b""
+    while len(data) < count:
+        part = sock.recv(count - len(data))
+        assert part, "early disconnect"
+        data += part
+    return data
+
+
+def call(turn_count):
+    with socket.create_connection(("127.0.0.1", 19092), timeout=6) as line:
+        line.sendall(b"\x01\x00")
+        line.sendall(b"\x10" + uuid.uuid4().bytes + b"\x10\x01\x40" + bytes(320))
+        done = threading.Event()
+
+        def feed():
+            while not done.wait(.02):
+                try:
+                    line.sendall(b"\x10\x01\x40" + bytes(320))
+                except OSError:
+                    break
+
+        threading.Thread(target=feed, daemon=True).start()
+        count = 0
+        while True:
+            kind, length = struct.unpack(">BH", exact(line, 3))
+            if kind == 0:
+                break
+            assert kind == 16 and length == 320
+            if any(exact(line, length)):
+                if count % 5 == 0:
+                    first_packet.set()
+                count += 1
+        done.set()
+        assert count == turn_count * 5, count
+    time.sleep(.25)
+
+
+def run():
+    env = dict(os.environ, ASPNETCORE_ENVIRONMENT="Development",
+               OpenAI__ApiKey="mock", OpenAI__BaseUrl="http://127.0.0.1:15182/v1/",
+               Streaming620__Enabled="true", Streaming620__Bind="127.0.0.1",
+               Streaming620__Peer="127.0.0.1", Streaming620__Port="19092",
+               Streaming620__MockEndpoint="ws://127.0.0.1:15183/v1/realtime?intent=transcription")
+    url = "http://127.0.0.1:15181"
+    with contextlib.ExitStack() as stack:
+        httpd = stack.enter_context(http.server.ThreadingHTTPServer(("127.0.0.1", 15182), Speech))
+        ws = stack.enter_context(serve(realtime, "127.0.0.1", 15183))
+        for server in (httpd, ws):
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            stack.callback(server.shutdown)
+        project = ROOT / "src/CallCenter"
+        proc = stack.enter_context(subprocess.Popen(
+            ["dotnet", "bin/Debug/net8.0/CallCenter.dll", "--urls", url], cwd=project, env=env))
+        stack.callback(proc.terminate)
+        for _ in range(80):
+            try:
+                urllib.request.urlopen(url + "/dashboard/api/live", timeout=1).close()
+                break
+            except OSError:
+                time.sleep(.1)
+        else:
+            raise RuntimeError("Server startup failed")
+        call(1)
+        call(2)
+        call(3)
+        assert len(transcripts) == 6 and len(path_log) == 6
+        assert "خداحافظ" in path_log[-1]["input"]
+        with urllib.request.urlopen(url+"/dashboard/api/live") as response:
+            rows = json.load(response)
+        assert [x["status"] for x in reversed(rows)] == [
+            "Active", "MultipleCities", "Inactive", "NoSpeech", "NoSpeech", "NoSpeech"]
+        assert rows[2]["firstAudio"] is None
+        assert all(x["firstAudio"] is not None for x in rows if x is not rows[2])
+        with socket.create_connection(("127.0.0.1", 19092), timeout=5) as line:
+            line.sendall(b"\x01\x00\x10" + uuid.uuid4().bytes)
+            assert ready.wait(4)
+            line.sendall(bytes(3))
+        time.sleep(.3)
+        with urllib.request.urlopen(url+"/dashboard/api/live") as response:
+            assert json.load(response)[0]["stage"] == "قطع تماس"
+        boundary = b"--test\r\n"
+        body = (boundary + b'Content-Disposition: form-data; name="audio"; filename="call.wav"\r\n'
+                + b'Content-Type: audio/wav\r\n\r\nRIFF' + b'\r\n--test--\r\n')
+        req = urllib.request.Request(url+"/api/voice-coverage", body,
+            {"Content-Type":"multipart/form-data; boundary=test"})
+        with urllib.request.urlopen(req) as response:
+            assert response.headers["X-Coverage-Status"] == "Active" and response.read() == b"ID3"
+        print("Streaming 620 and existing MP3 route passed")
+
+
+if __name__ == "__main__":
+    run()

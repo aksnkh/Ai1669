@@ -10,6 +10,9 @@ using CallCenter.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
 
+if (builder.Configuration.GetValue<bool>("Streaming620:Enabled"))
+    builder.Services.AddHostedService<CallCenter.Infrastructure.Streaming.AudioSocketServer>();
+
 builder.Services.AddControllers();
 builder.Services.AddRateLimiter(options =>
 {

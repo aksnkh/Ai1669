@@ -24,6 +24,13 @@ async function read(path) { return (await request(api + path)).json(); }
 let selected, previous, entries = [];
 function show(item) {
     $('heading').textContent = selected ? 'جزئیات درخواست' : 'آخرین درخواست';
+    const streaming = item.source === '۶۲۰';
+    if (streaming) $('heading').textContent += ' · داخلی ۶۲۰';
+    $('sttLabel').textContent = streaming ? 'شنیدن و رونویسی' : 'گفتار به متن';
+    $('ttsLabel').textContent = streaming ? 'شروع تولید تا پخش' : 'تولید صدا';
+    $('totalLabel').textContent = streaming ? 'کل نوبت' : 'زمان کل API';
+    $('streamTiming').hidden = !streaming;
+    $('streamTiming').textContent = 'از تشخیص پایان گفتار تا ارسال اولین بستهٔ پاسخ به تلفن · ' + elapsed(item.firstAudio);
     $('back').hidden = !selected;
     $('stage').textContent = item.stage;
     $('stage').className = item.stage.startsWith('خطا') ? 'pill bad' : 'pill good';

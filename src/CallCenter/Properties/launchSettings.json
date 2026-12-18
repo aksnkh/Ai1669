@@ -8,6 +8,16 @@
         "ASPNETCORE_ENVIRONMENT": "Development"
       }
     },
+    "Stream620": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "dashboard",
+      "applicationUrl": "http://localhost:5080;http://192.168.77.10:5080",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Streaming620__Enabled": "true"
+      }
+    },
     "Pilot": {
       "commandName": "Project",
       "launchBrowser": true,

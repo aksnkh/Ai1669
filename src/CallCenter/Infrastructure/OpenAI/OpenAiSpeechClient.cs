@@ -40,14 +40,14 @@ public sealed class OpenAiSpeechClient(HttpClient client, IOptions<OpenAiOptions
         return result?.Text ?? throw new JsonException("Missing transcription text.");
     }
 
-    public async Task<byte[]> SynthesizeAsync(string text, CancellationToken cancellationToken)
+    private HttpRequestMessage SpeechRequest(string text, string format)
     {
         var input = PersianPronunciation.Apply(text);
         var instructions = "متن را با تلفظ فارسی معیار ایران و با لحن طبیعی، صمیمی و محترمانهٔ یک اپراتور تلفنی بخوان. اعراب واژه‌ها را رعایت کن و بدون تغییر متن، روان و با مکث‌های کوتاه صحبت کن.";
         if (input.Contains("آچارْ سرویس", StringComparison.Ordinal))
             instructions += " نام برند «آچارْ سرویس» را بدون کسرهٔ اضافه بخوان. از صدای ر مستقیم به صدای س برو.";
 
-        using var request = CreateRequest("audio/speech");
+        var request = CreateRequest("audio/speech");
         request.Content = JsonContent.Create(new
         {
             model = options.SpeechModel,
@@ -55,9 +55,23 @@ public sealed class OpenAiSpeechClient(HttpClient client, IOptions<OpenAiOptions
             input,
             instructions,
             speed = 1.18,
-            response_format = "mp3"
+            response_format = format
         });
+        return request;
+    }
 
+    public async Task StreamPcmAsync(string text, Func<Stream, CancellationToken, Task> play, CancellationToken token)
+    {
+        using var request = SpeechRequest(text, "pcm");
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        response.EnsureSuccessStatusCode();
+        await using var pcm = await response.Content.ReadAsStreamAsync(token);
+        await play(pcm, token);
+    }
+
+    public async Task<byte[]> SynthesizeAsync(string text, CancellationToken cancellationToken)
+    {
+        using var request = SpeechRequest(text, "mp3");
         using var response = await client.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
         var audio = await response.Content.ReadAsByteArrayAsync(cancellationToken);

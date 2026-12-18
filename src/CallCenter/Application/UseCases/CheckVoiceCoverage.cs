@@ -65,7 +65,7 @@ public sealed class CheckVoiceCoverage(
         }
     }
 
-    private async Task<(CoverageStatus Status, string Message, string? City)> GetReplyAsync(
+    internal async Task<(CoverageStatus Status, string Message, string? City)> GetReplyAsync(
         string transcript, CancellationToken cancellationToken)
     {
         var cities = await repository.GetCitiesAsync(cancellationToken);
