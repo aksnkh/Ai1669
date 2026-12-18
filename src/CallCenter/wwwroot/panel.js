@@ -31,6 +31,8 @@ function show(item) {
     $('totalLabel').textContent = streaming ? 'کل نوبت' : 'زمان کل API';
     $('streamTiming').hidden = !streaming;
     $('streamTiming').textContent = 'از تشخیص پایان گفتار تا ارسال اولین بستهٔ پاسخ به تلفن · ' + elapsed(item.firstAudio);
+    if (streaming && item.maxGapMs != null)
+        $('streamTiming').textContent += ' | بیشترین فاصلهٔ ارسال بسته‌ها · ' + fa(item.maxGapMs) + ' میلی‌ثانیه';
     $('back').hidden = !selected;
     $('stage').textContent = item.stage;
     $('stage').className = item.stage.startsWith('خطا') ? 'pill bad' : 'pill good';

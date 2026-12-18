@@ -85,10 +85,14 @@ class Speech(http.server.BaseHTTPRequestHandler):
         self.wfile.write(block[:151])
         self.wfile.write(block[151:])
         self.wfile.flush()
+        time.sleep(.14)  # Only the first frame arrived in the initial burst
+        self.wfile.write(block * 9)
+        self.wfile.flush()
         # Do not finish the HTTP response until we receive audio on the telephone.
         assert first_packet.wait(4)
         first_packet.clear()
-        self.wfile.write(block * 4)
+        time.sleep(.14)  # Simulated network stall during playback
+        self.wfile.write(block * 9 + block[:480])
 
 
 def exact(sock, count):
@@ -115,17 +119,24 @@ def call(turn_count):
 
         threading.Thread(target=feed, daemon=True).start()
         count = 0
+        gaps = []
         while True:
             kind, length = struct.unpack(">BH", exact(line, 3))
             if kind == 0:
                 break
             assert kind == 16 and length == 320
             if any(exact(line, length)):
-                if count % 5 == 0:
+                now = time.monotonic()
+                if count % 20 == 0:
                     first_packet.set()
+                else:
+                    gaps.append(now - previous)
+                previous = now
                 count += 1
         done.set()
-        assert count == turn_count * 5, count
+        assert count == turn_count * 20, count
+        print("Max playback gap (ms):", round(max(gaps) * 1000))
+        assert max(gaps) < .09, max(gaps)
     time.sleep(.25)
 
 
@@ -164,6 +175,7 @@ def run():
         assert [x["status"] for x in reversed(rows)] == [
             "Active", "MultipleCities", "Inactive", "NoSpeech", "NoSpeech", "NoSpeech"]
         assert rows[2]["firstAudio"] is None
+        assert all(0 < x["maxGapMs"] < 90 for x in rows)
         assert all(x["firstAudio"] is not None for x in rows if x is not rows[2])
         with socket.create_connection(("127.0.0.1", 19092), timeout=5) as line:
             line.sendall(b"\x01\x00\x10" + uuid.uuid4().bytes)

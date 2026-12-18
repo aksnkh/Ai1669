@@ -81,26 +81,68 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Check
         finally { writeLock.Release(); }
     }
 
-    private async Task Play(Stream pcm, Action first, CancellationToken token)
+    // Read ahead independently of the phone clock, capped at one second of PCM.
+    private static async Task BufferAudio(Stream pcm, ChannelWriter<byte[]> output, CancellationToken token)
     {
         var converter = new PhoneAudio();
         var block = new byte[960];
-        var clock = new Stopwatch();
-        long due = 0;
-        while (true)
+        try
         {
-            int length = await pcm.ReadAtLeastAsync(block, block.Length, false, token);
-            if (length == 0) break;
-            if (length % 2 != 0) throw new InvalidDataException("Truncated PCM");
-            if (length < block.Length) Array.Clear(block, length, block.Length - length);
-            if (!clock.IsRunning) clock.Start();
-            var pause = due - clock.ElapsedMilliseconds;
-            if (pause > 0) await Task.Delay((int)pause, token);
-            await Write(converter.Packet(block), token);
-            if (due == 0) first();
-            due = Math.Max(due + 20, clock.ElapsedMilliseconds + 10);
+            while (true)
+            {
+                int length = await pcm.ReadAtLeastAsync(block, block.Length, false, token);
+                if (length == 0) break;
+                if (length % 2 != 0) throw new InvalidDataException("Truncated PCM");
+                if (length < block.Length) Array.Clear(block, length, block.Length - length);
+                await output.WriteAsync(converter.Packet(block), token);
+            }
+        }
+        finally { output.TryComplete(); }
+    }
+
+    private async Task Play(Stream pcm, Action first, Action<long> finished, CancellationToken token)
+    {
+        const int frameMs = 20;
+        const int prebufferFrames = 10;
+        using var reading = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var frames = Channel.CreateBounded<byte[]>(50);
+        var producer = BufferAudio(pcm, frames.Writer, reading.Token);
+        var ready = new Queue<byte[]>();
+        var clock = new Stopwatch();
+        long due = 0, previous = 0, maxGap = 0;
+        try
+        {
+            while (ready.Count > 0 || await frames.Reader.WaitToReadAsync(token))
+            {
+                // Start with 200 ms, or the whole reply if shorter. Refill after a true underrun.
+                if (ready.Count == 0 && (!clock.IsRunning || clock.ElapsedMilliseconds >= due + frameMs))
+                {
+                    while (ready.Count < prebufferFrames && await frames.Reader.WaitToReadAsync(token))
+                        ready.Enqueue(await frames.Reader.ReadAsync(token));
+                }
+
+                if (!ready.TryDequeue(out var packet))
+                    packet = await frames.Reader.ReadAsync(token);
+                if (!clock.IsRunning) clock.Start();
+                long pause = due - clock.ElapsedMilliseconds;
+                if (pause > 0) await Task.Delay((int)pause, token);
+                await Write(packet, token);
+                long now = clock.ElapsedMilliseconds;
+                if (due == 0) first();
+                else maxGap = Math.Max(maxGap, now - previous);
+                previous = now;
+                // Keep the original cadence across timer jitter, but never burst after a stall.
+                due = now - due >= frameMs ? now + frameMs : Math.Max(due + frameMs, now + 10);
+            }
+        }
+        finally
+        {
+            reading.Cancel();
+            try { await producer; }
+            catch (OperationCanceledException) when (reading.IsCancellationRequested) { }
         }
         if (due == 0) throw new InvalidDataException("Empty speech stream");
+        finished(maxGap);
         await Task.Delay(60, token);
     }
 
@@ -147,7 +189,7 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Check
                     var now = clock.ElapsedMilliseconds;
                     row = row with { Stage = "پخش زنده", Tts = now - start, FirstAudio = now - stoppedAt };
                     history.Publish(row);
-                }, ct), output.Token);
+                }, gap => row = row with { MaxGapMs = gap }, ct), output.Token);
                 history.Publish(row with { Stage = "تکمیل شد", Total = clock.ElapsedMilliseconds });
                 if (resolved) break;
             }
