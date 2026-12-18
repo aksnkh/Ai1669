@@ -1,0 +1,191 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const api = '/dashboard/api/';
+const statuses = {Active:'تحت پوشش', Inactive:'خارج از پوشش', NoSpeech:'بدون گفتار',
+    MultipleCities:'چند شهر', UnknownCity:'شهر نامشخص'};
+const fa = n => n.toLocaleString('fa-IR');
+const time = date => new Date(date).toLocaleTimeString('fa-IR');
+const elapsed = n => n == null ? '—' : fa(n / 1000) + ' ثانیه';
+function element(tag, value, style = '') {
+    const node = document.createElement(tag);
+    node.textContent = value;
+    node.className = style;
+    return node;
+}
+async function request(url, options = {}) {
+    const result = await fetch(url, {cache:'no-store', ...options});
+    if (!result.ok) {
+        const problem = await result.json().catch(() => ({}));
+        throw Error(problem.detail || problem.title || 'درخواست انجام نشد.');
+    }
+    return result;
+}
+async function read(path) { return (await request(api + path)).json(); }
+let selected, previous, entries = [];
+function show(item) {
+    $('heading').textContent = selected ? 'جزئیات درخواست' : 'آخرین درخواست';
+    $('back').hidden = !selected;
+    $('stage').textContent = item.stage;
+    $('stage').className = item.stage.startsWith('خطا') ? 'pill bad' : 'pill good';
+    $('heard').textContent = item.transcript ?? '—';
+    $('city').textContent = item.city || '—';
+    $('reply').textContent = item.reply || '—';
+    $('coverage').textContent = statuses[item.status] || 'بدون نتیجه';
+    $('coverage').className = 'pill ' + (item.status === 'Active' ? 'good' : item.status === 'Inactive' ? 'bad' : '');
+    for (const key of ['stt','recognition','tts','total']) $(key).textContent = elapsed(item[key]);
+}
+$('back').onclick = () => { selected = null; show(entries[0]); };
+function render() {
+    if (!entries.length) return;
+    if (!entries.some(x => x.id === selected)) selected = null;
+    show(entries.find(x => x.id === selected) || entries[0]);
+    $('history').replaceChildren(...entries.map(item => {
+        const row = element('button','','row');
+        row.append(element('small',time(item.started)), element('small',item.source),
+            element('span', (item.transcript || item.stage).slice(0,42)),
+            element('b',item.city || '—'), element('small',item.stage.startsWith('خطا') ? item.stage : statuses[item.status] || item.stage));
+        row.onclick = () => { selected = item.id; show(item); window.scrollTo(0,0); };
+        return row;
+    }));
+}
+let citiesLoaded = false;
+async function poll() {
+    try {
+        entries = await read('live');
+        const json = JSON.stringify(entries);
+        if (previous !== json) {
+            if (!entries.length && previous) return location.reload();
+            render();
+            previous = json;
+        }
+        if (!citiesLoaded) {
+            const cities = await read('cities');
+            $('cities').replaceChildren(...cities.map(city => {
+                const row = element('div','','row');
+                row.append(element('span',city.cityName), element('span',city.isActive ? 'فعال' : 'غیرفعال',
+                    city.isActive ? 'pill good' : 'pill bad'));
+                return row;
+            }));
+            citiesLoaded = true;
+        }
+        $('online').textContent = '● API متصل';
+        $('online').className = 'pill good';
+        $('clock').textContent = new Date().toLocaleDateString('fa-IR',{dateStyle:'long'}) + '  ·  ' + time(Date.now());
+    } catch {
+        $('online').textContent = 'قطع ارتباط';
+        $('online').className = 'pill bad';
+    } finally { setTimeout(poll, document.hidden ? 5000 : 1000); }
+}
+poll();
+
+let audioUrl;
+async function test(options, suffix = '') {
+    selected = null;
+    $('mic').disabled = $('send').disabled = true;
+    $('notice').textContent = 'در حال پردازش…';
+    $('audio').hidden = true;
+    $('audio').pause();
+    try {
+        const response = await request('/api/voice-coverage' + suffix, {method:'POST', ...options});
+        if (audioUrl) URL.revokeObjectURL(audioUrl);
+        audioUrl = URL.createObjectURL(await response.blob());
+        $('audio').src = audioUrl;
+        $('audio').hidden = false;
+        $('notice').textContent = 'پاسخ صوتی آماده است.';
+    } catch (e) { $('notice').textContent = e.message; }
+    finally { $('mic').disabled = $('send').disabled = false; }
+}
+$('test').onsubmit = event => {
+    event.preventDefault();
+    if ($('sentence').value.trim()) test({headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({transcript:$('sentence').value})}, '/text');
+};
+let recorder;
+$('mic').onclick = async () => {
+    if (recorder?.state === 'recording') { recorder.stop(); return; }
+    let stream;
+    $('mic').disabled = $('send').disabled = true;
+    try {
+        const type = ['audio/webm','audio/ogg','audio/mp4'].find(t => MediaRecorder.isTypeSupported(t));
+        if (!type) throw Error();
+        stream = await navigator.mediaDevices.getUserMedia({audio:true});
+        const current = recorder = new MediaRecorder(stream,{mimeType:type});
+        const chunks = [];
+        current.ondataavailable = e => chunks.push(e.data);
+        current.onstop = () => {
+            clearTimeout(timer);
+            stream.getTracks().forEach(t => t.stop());
+            $('mic').textContent = 'ضبط صدا';
+            const body = new FormData();
+            body.append('audio',new Blob(chunks,{type}),'test.' + type.split('/')[1]);
+            test({body});
+        };
+        current.start();
+        const timer = setTimeout(() => { if (current.state === 'recording') current.stop(); },20000);
+        $('mic').disabled = false;
+        $('mic').textContent = 'توقف و ارسال';
+        $('notice').textContent = 'در حال ضبط، حداکثر ۲۰ ثانیه';
+    } catch {
+        stream?.getTracks().forEach(t => t.stop());
+        $('mic').disabled = $('send').disabled = false;
+        $('notice').textContent = 'دسترسی میکروفون و پشتیبانی مرورگر را بررسی کنید.';
+    }
+};
+
+let editing;
+function reset() {
+    editing = null;
+    $('edit').reset();
+    $('save').textContent = 'افزودن دستگاه';
+    $('cancel').hidden = true;
+    $('error').textContent = '';
+}
+$('cancel').onclick = reset;
+async function devices() {
+    try {
+        const data = await read('devices');
+        $('storage').textContent = data.persistent ? 'ذخیره در SQL Server' : 'حالت آزمایشی • با توقف برنامه فهرست دستگاه‌ها پاک می‌شود.';
+        $('list').replaceChildren(...data.items.map(device => {
+            const row = element('div','','row');
+            const change = element('button','ویرایش');
+            const remove = element('button','حذف','danger');
+            change.onclick = () => {
+                editing = device.id;
+                $('name').value = device.name;
+                $('active').checked = device.active;
+                $('save').textContent = 'ذخیره';
+                $('cancel').hidden = false;
+                $('name').focus();
+            };
+            remove.onclick = () => {
+                if (confirm('«' + device.name + '» حذف شود؟')) write('DELETE',device.id);
+            };
+            row.append(element('span',device.name),element('span',device.active ? 'فعال' : 'غیرفعال',
+                device.active ? 'pill good' : 'pill bad'),change,remove);
+            return row;
+        }));
+    } catch { $('error').textContent = 'خواندن دستگاه‌ها ممکن نشد. اتصال و جدول پایگاه داده را بررسی کنید.'; }
+}
+async function write(method,id,body) {
+    $('save').disabled = true;
+    try {
+        await request(api + 'devices' + (id ? '/' + id : ''), {method,body,
+            headers:{'X-Dashboard':'1','Content-Type':'application/json'}});
+        reset();
+        await devices();
+    } catch (e) { $('error').textContent = e.message; }
+    finally { $('save').disabled = false; }
+}
+$('edit').onsubmit = event => {
+    event.preventDefault();
+    write(editing ? 'PUT' : 'POST',editing,JSON.stringify({name:$('name').value,active:$('active').checked}));
+};
+function tab(catalog) {
+    $('home').hidden = catalog;
+    $('catalog').hidden = !catalog;
+    $('devices').setAttribute('aria-pressed',catalog);
+    $('monitor').setAttribute('aria-pressed',!catalog);
+    if (catalog) devices();
+}
+$('monitor').onclick = () => tab(false);
+$('devices').onclick = () => tab(true);

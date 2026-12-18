@@ -1,3 +1,4 @@
+using CallCenter.Controllers;
 using System.Threading.RateLimiting;
 using CallCenter.Application.Abstractions;
 using CallCenter.Application.Services;
@@ -39,6 +40,11 @@ builder.Services.AddScoped<ISpeechSynthesizer>(services => services.GetRequiredS
 builder.Services.AddSingleton<ICityRepository, InMemoryCityRepository>();
 builder.Services.AddSingleton<PersianCityMatcher>();
 builder.Services.AddScoped<CheckVoiceCoverage>();
+builder.Services.AddSingleton(new VoiceHistory(builder.Environment.IsDevelopment()));
+var coverageDb = builder.Configuration.GetConnectionString("Coverage");
+builder.Services.AddSingleton<IDeviceStore>(string.IsNullOrWhiteSpace(coverageDb)
+    ? new MemoryDeviceStore() : new SqlDeviceStore(coverageDb));
+builder.Services.AddScoped<ManageDevices>();
 
 var app = builder.Build();
 
@@ -65,4 +71,5 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseRateLimiter();
 app.MapControllers();
+app.MapDashboard();
 app.Run();

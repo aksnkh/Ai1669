@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CallCenter.Application.Abstractions;
 using CallCenter.Application.DTOs;
 using CallCenter.Application.Services;
@@ -11,32 +12,58 @@ public sealed class CheckVoiceCoverage(
     PersianCityMatcher matcher,
     IIranianCityRecognizer recognizer,
     ISpeechSynthesizer synthesizer,
+    VoiceHistory history,
     IHostEnvironment environment,
     IConfiguration configuration,
     ILogger<CheckVoiceCoverage> logger)
 {
-    public async Task<VoiceCoverageReply> ExecuteAsync(AudioUpload audio, CancellationToken cancellationToken)
-    {
-        var transcript = await transcriber.TranscribeAsync(audio, cancellationToken);
-        return await ExecuteTextAsync(transcript, cancellationToken);
-    }
+    public Task<VoiceCoverageReply> ExecuteAsync(AudioUpload audio, CancellationToken cancellationToken) =>
+        ProcessAsync(audio, "", cancellationToken);
 
-    public async Task<VoiceCoverageReply> ExecuteTextAsync(string transcript, CancellationToken cancellationToken)
-    {
-        var (status, message) = string.IsNullOrWhiteSpace(transcript)
-            ? (CoverageStatus.NoSpeech, "صداتون رو واضح نشنیدم. می‌شه دوباره بگید؟")
-            : await GetReplyAsync(transcript, cancellationToken);
+    public Task<VoiceCoverageReply> ExecuteTextAsync(string transcript, CancellationToken cancellationToken) =>
+        ProcessAsync(null, transcript, cancellationToken);
 
-        if (environment.IsDevelopment() && configuration.GetValue<bool>("VoiceDiagnostics:Enabled"))
+    private async Task<VoiceCoverageReply> ProcessAsync(AudioUpload? audio, string transcript, CancellationToken token)
+    {
+        var clock = Stopwatch.StartNew();
+        var entry = new VoiceRequest(Guid.NewGuid(), DateTimeOffset.UtcNow,
+            audio is null ? "متن" : "صدا", "تبدیل گفتار");
+        try
         {
-            logger.LogInformation("Transcript=[{Transcript}] Status={Status} Reply=[{Reply}]",
-                transcript.ReplaceLineEndings(" "), status, message);
-        }
+            if (audio is not null)
+            {
+                history.Publish(entry);
+                transcript = await transcriber.TranscribeAsync(audio, token);
+                entry = entry with { Stt = clock.ElapsedMilliseconds };
+            }
 
-        return new VoiceCoverageReply(status, await synthesizer.SynthesizeAsync(message, cancellationToken));
+            var start = clock.ElapsedMilliseconds;
+            entry = entry with { Transcript = transcript, Stage = "تشخیص شهر" };
+            history.Publish(entry);
+            var (status, message, city) = string.IsNullOrWhiteSpace(transcript)
+                ? (CoverageStatus.NoSpeech, "صداتون رو واضح نشنیدم. می‌شه دوباره بگید؟", null)
+                : await GetReplyAsync(transcript, token);
+            entry = entry with { Recognition = clock.ElapsedMilliseconds - start, City = city,
+                Status = status.ToString(), Reply = message, Stage = "تولید صدا" };
+            history.Publish(entry);
+            if (environment.IsDevelopment() && configuration.GetValue<bool>("VoiceDiagnostics:Enabled"))
+                logger.LogInformation("Transcript=[{Transcript}] Status={Status} Reply=[{Reply}]",
+                    transcript.ReplaceLineEndings(" "), status, message);
+
+            start = clock.ElapsedMilliseconds;
+            var bytes = await synthesizer.SynthesizeAsync(message, token);
+            history.Publish(entry with { Tts = clock.ElapsedMilliseconds - start,
+                Total = clock.ElapsedMilliseconds, Stage = "تکمیل شد" });
+            return new VoiceCoverageReply(status, bytes);
+        }
+        catch
+        {
+            history.Publish(entry with { Stage = "خطا در " + entry.Stage, Total = clock.ElapsedMilliseconds });
+            throw;
+        }
     }
 
-    private async Task<(CoverageStatus Status, string Message)> GetReplyAsync(
+    private async Task<(CoverageStatus Status, string Message, string? City)> GetReplyAsync(
         string transcript, CancellationToken cancellationToken)
     {
         var cities = await repository.GetCitiesAsync(cancellationToken);
@@ -52,17 +79,17 @@ public sealed class CheckVoiceCoverage(
         var mentionedCities = matcher.KeepMentionedNames(transcript, recognized);
         return mentionedCities.Count switch
         {
-            0 => (CoverageStatus.UnknownCity, "اسم شهر رو متوجه نشدم. می‌شه دوباره بگید؟"),
+            0 => (CoverageStatus.UnknownCity, "اسم شهر رو متوجه نشدم. می‌شه دوباره بگید؟", null),
             1 => CityReply(mentionedCities[0], false),
             _ => MultipleCitiesReply()
         };
     }
 
-    private static (CoverageStatus, string) CityReply(string name, bool isActive) =>
+    private static (CoverageStatus, string, string?) CityReply(string name, bool isActive) =>
         isActive
-            ? (CoverageStatus.Active, $"آره، توی {name} خدمات داریم.")
-            : (CoverageStatus.Inactive, $"نه، فعلاً توی {name} خدمات نداریم.");
+            ? (CoverageStatus.Active, $"آره، توی {name} خدمات داریم.", name)
+            : (CoverageStatus.Inactive, $"نه، فعلاً توی {name} خدمات نداریم.", name);
 
-    private static (CoverageStatus, string) MultipleCitiesReply() =>
-        (CoverageStatus.MultipleCities, "چند تا شهر شنیدم. می‌شه فقط اسم یه شهر رو بگید؟");
+    private static (CoverageStatus, string, string?) MultipleCitiesReply() =>
+        (CoverageStatus.MultipleCities, "چند تا شهر شنیدم. می‌شه فقط اسم یه شهر رو بگید؟", null);
 }

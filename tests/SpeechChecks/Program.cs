@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json;
+using CallCenter.Application.Abstractions;
+using CallCenter.Application.UseCases;
 using CallCenter.Application.Services;
 using CallCenter.Infrastructure.Repositories;
 using CallCenter.Configuration;
@@ -25,6 +27,37 @@ foreach (var (sentence, expected) in new[]
 if (matcher.KeepMentionedNames("از تبریز تماس می‌گیرم", ["شیراز"]).Count != 0)
     throw new InvalidOperationException("Accepted an unmentioned city.");
 Console.WriteLine("City matching checks passed.");
+
+var history = new VoiceHistory(true);
+var disabled = new VoiceHistory(false);
+for (var i = 0; i < 21; i++)
+{
+    var entry = new VoiceRequest(Guid.NewGuid(), DateTimeOffset.UtcNow, "متن", "تشخیص شهر");
+    history.Publish(entry);
+    history.Publish(entry with { Total = i });
+    disabled.Publish(entry);
+}
+var recent = history.Snapshot();
+if (recent.Length != 20 || recent[0].Total != 20 || recent[^1].Total != 1 || disabled.Snapshot().Length != 0)
+    throw new InvalidOperationException("Request history retention failed.");
+
+var store = new MemoryDeviceStore();
+var service = new ManageDevices(store);
+await service.SaveAsync(null, " یخچال ", true, default);
+var device = (await store.ListAsync(default)).Single();
+if (device.Name != "یخچال" || !device.Active)
+    throw new InvalidOperationException("Device creation failed.");
+try
+{
+    await service.SaveAsync(null, "یخچال", false, default);
+    throw new InvalidOperationException("Duplicate device accepted.");
+}
+catch (DuplicateDeviceException) { }
+if (!await service.SaveAsync(device.Id, "تلویزیون", false, default)
+    || (await store.ListAsync(default)).Single() is not { Name: "تلویزیون", Active: false }
+    || !await store.DeleteAsync(device.Id, default) || (await store.ListAsync(default)).Count != 0)
+    throw new InvalidOperationException("Device update or deletion failed.");
+Console.WriteLine("Request history and device checks passed.");
 
 using var http = new HttpClient(new SpeechHandler()) { BaseAddress = new Uri("https://example.invalid/") };
 var speech = new OpenAiSpeechClient(http, Options.Create(new OpenAiOptions { ApiKey = "test" }));

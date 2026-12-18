@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>آچار سرویس | پنل اپراتور</title>
+<link rel="stylesheet" href="/panel.css">
+<script defer src="/panel.js"></script>
+</head>
+<body>
+<header><nav>
+<strong><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#08786b"/><path stroke="white" fill="none" stroke-width="3" stroke-linecap="round" d="M9 18v4m5-9v14m6-19v24m6-18v12m5-9v6"/></svg>آچار سرویس</strong>
+<button id="monitor" aria-pressed="true">پایش زنده</button>
+<button id="devices" aria-pressed="false">دستگاه‌ها</button>
+<span id="online" class="pill">اتصال به API…</span>
+</nav></header>
+<main>
+<section id="home">
+<div class="line"><h1>پایش درخواست‌ها</h1><time id="clock"></time></div>
+<div class="grid">
+<div>
+<article>
+<div class="line"><h2 id="heading">آخرین درخواست</h2><button id="back" hidden>بازگشت به زنده</button><span class="pill" id="stage">در انتظار</span></div>
+<div class="speech"><small>متن دریافت‌شده</small><p id="heard">برای شروع یک تماس بگیرید یا پنل را آزمایش کنید.</p>
+<small>پاسخ اپراتور</small><p id="reply">—</p></div>
+<div class="line"><span>شهر شناسایی‌شده　<b id="city">—</b></span><span id="coverage" class="pill">بدون نتیجه</span></div>
+<div class="metrics">
+<div>گفتار به متن<b id="stt">—</b></div><div>تشخیص شهر<b id="recognition">—</b></div>
+<div>تولید صدا<b id="tts">—</b></div><div>زمان کل API<b id="total">—</b></div>
+</div>
+</article>
+<article><div class="line"><h2>تاریخچهٔ درخواست‌ها</h2><small>۲۰ مورد اخیر</small></div>
+<div id="history"></div></article>
+</div>
+<aside>
+<article><h2>آزمایش اپراتور</h2>
+<form id="test"><label for="sentence">جملهٔ آزمایشی</label>
+<textarea id="sentence" required maxlength="2000" placeholder="سلام، از تهران تماس می‌گیرم."></textarea>
+<div class="actions"><button class="primary" id="send">ارسال متن</button><button type="button" id="mic">ضبط صدا</button></div></form>
+<p role="status" id="notice"></p><audio id="audio" controls hidden></audio>
+<small>آزمایش‌ها از اعتبار OpenAI استفاده می‌کنند.</small>
+</article>
+<article><div class="line"><h2>پوشش شهرها</h2><small>ثابت در نسخهٔ تست</small></div><div id="cities"></div></article>
+</aside>
+</div>
+</section>
+<section id="catalog" hidden><h1>دستگاه‌های تحت پوشش</h1>
+<article>
+<p id="storage"></p>
+<form id="edit" class="actions"><input id="name" required maxlength="80" placeholder="نام دستگاه" aria-label="نام دستگاه">
+<label><input id="active" type="checkbox" checked> فعال</label>
+<button class="primary" id="save">افزودن دستگاه</button><button type="button" hidden id="cancel">انصراف</button></form>
+<p role="alert" id="error"></p><div id="list"></div>
+</article>
+<small>فهرست دستگاه‌ها فعلاً مستقل از پاسخ تلفنی است.</small></section>
+</main></body></html>
