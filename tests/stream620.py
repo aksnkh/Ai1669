@@ -2,6 +2,8 @@
 import base64
 import contextlib
 import http.server
+import http.client
+from urllib.parse import urlparse
 import json
 import os
 from pathlib import Path
@@ -195,6 +197,18 @@ def run():
                 time.sleep(.1)
         else:
             raise RuntimeError("Server startup failed")
+        with contextlib.closing(http.client.HTTPConnection(urlparse(url).netloc, timeout=3)) as client:
+            for path, code in [("/dashboard",302),("/panel.js",404),("/panel.css",404)]:
+                client.request("GET",path)
+                response = client.getresponse()
+                assert response.status == code, (path,response.status)
+                if code == 302:
+                    assert response.getheader("Location") == "http://127.0.0.1:4200/"
+                response.read()
+        def greetings_ready():
+            with urllib.request.urlopen(url+"/dashboard/api/speakers") as res:
+                return json.load(res)["greetingsReady"]
+        assert not greetings_ready()
         def toggle(value):
             req = urllib.request.Request(url+"/dashboard/api/intros", json.dumps({"enabled": value}).encode(),
                 {"Content-Type":"application/json","X-Dashboard":"1"}, method="PUT")
@@ -224,7 +238,7 @@ def run():
         call(2, with_intro=True,welcome=True)
         assert all(x["voice"]=="onyx" and x["speed"]==1.09 for x in path_log[1:3])
         configure("nova",True)
-        assert len(generated)==16
+        assert len(generated)==16 and greetings_ready()
         call(3)
         assert len({x["voice"] for x in path_log[-3:]})==1
         assert len(transcripts) == 6 and len(path_log) == 6

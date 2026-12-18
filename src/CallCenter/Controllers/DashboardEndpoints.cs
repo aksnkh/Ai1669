@@ -30,9 +30,12 @@ public static class DashboardEndpoints
                 return Results.NotFound();
             return await next(context);
         });
-        panel.MapGet("/", () => Results.File(Path.Combine(app.Environment.ContentRootPath, "Dashboard", "index.html"), "text/html; charset=utf-8"));
-        panel.MapGet("/api/speakers", (SpeakerSettings settings) =>
-            Results.Ok(new { settings.Current, settings.Persistent, settings.Ready }));
+        panel.MapGet("/", () => Results.Redirect("http://127.0.0.1:4200/"));
+        panel.MapGet("/api/speakers", (SpeakerSettings settings, ReplyIntros intros) =>
+        {
+            var current = settings.Current;
+            return Results.Ok(new { current, settings.Persistent, settings.Ready, greetingsReady = intros.GreetingsReady(current) });
+        });
         panel.MapPost("/api/speakers/preview", async (Speaker value, OpenAiSpeechClient speech, CancellationToken ct) =>
         {
             if (!value.Valid()) return Results.BadRequest();

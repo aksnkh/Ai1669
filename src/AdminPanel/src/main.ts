@@ -132,7 +132,6 @@ const groups = [
       <main><router-outlet /></main>
       <footer>
         آچار سرویس · مرکز تماس ۱۶۶۹
-        <a href="http://localhost:5080/dashboard">پنل کلاسیک ↗</a>
       </footer>
     </div>`,
 })

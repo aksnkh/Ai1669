@@ -60,6 +60,8 @@ public sealed class ReplyIntros(SpeakerSettings settings, IConfiguration config,
         finally { update.Release(); }
     }
 
+    public bool GreetingsReady(Speaker value) => value.Profiles().All(profile => Ready(-1, profile));
+
     public Speaker StartCall() => settings.Current.Pick();
 
     public async Task ConfigureAsync(Speaker value, OpenAiSpeechClient speech, CancellationToken token)
