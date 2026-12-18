@@ -10,8 +10,37 @@
 
 ## بررسی‌های باقی‌مانده روی ۶۱۰
 
-- تلفظ «خَدَمات» را در پاسخ فعال تهران و بندرعباس و پاسخ غیرفعال شیراز گوش کنید.
 - پس از UnknownCity، نام تهران را بگویید و پخش پاسخ Active و پایان تماس را بررسی کنید.
 - سه بار پاسخ نامشخص بدهید و پایان تماس بدون ضبط چهارم را بررسی کنید.
 
-پس از تأیید تماس‌ها، مرحلهٔ بعد پیام خوشامدگویی هوشمند است.
+تلفظ «خَدَمات» در تماس واقعی تأیید شد. فعلاً تمرکز روی یک تماس است.
+
+## خوشامدگویی داخلی ۶۱۰
+
+سلام، وقتتون بخیر. به سامانه ۱۶۶۹ خوش اومدین. بفرمایید، از کدوم شهر تماس می‌گیرین؟
+
+پس از Pull، در PowerShell از ریشهٔ مخزن با همان تنظیمات Development یک بار فایل را تولید و گوش کنید. این فرمان پس از تولید فایل خارج می‌شود. برای پاسخ‌گویی به تماس، API را مثل قبل اجرا کنید.
+
+`$env:ASPNETCORE_ENVIRONMENT="Development"; dotnet run --project src/CallCenter --no-launch-profile -- --generate-greeting "$env:TEMP\ai1669-welcome.mp3"`
+
+`Start-Process "$env:TEMP\ai1669-welcome.mp3"`
+
+پس از بررسی تلفظ ۱۶۶۹، با حساب SSH مجاز فایل را به Debian منتقل کنید. در نمونه زیر نام حساب را جایگزین کنید.
+
+`scp "$env:TEMP\ai1669-welcome.mp3" USER@192.168.77.30:ai1669-welcome.mp3`
+
+در Debian با دسترسی ریشه و از پوشهٔ فایل دریافتی اجرا کنید.
+
+`ffmpeg -nostdin -y -i ai1669-welcome.mp3 -ar 8000 -ac 1 -c:a pcm_s16le ai1669-welcome.wav && install -D -m 0644 ai1669-welcome.wav /var/lib/asterisk/sounds/custom/ai1669-welcome.wav`
+
+قبل از ویرایش از تنظیمات نسخهٔ پشتیبان بگیرید.
+
+`cp -a /etc/asterisk/extensions.conf /etc/asterisk/extensions.conf.bak-$(date +%Y%m%d-%H%M%S)`
+
+در مسیر ۶۱۰ بعد از Answer و پیش از برچسب شروع حلقهٔ ضبط، خط زیر را تنها یک بار قرار دهید. اگر مقصد پرش شمارهٔ اولویت است، آن را با اولویت جدید ضبط تطبیق دهید.
+
+`same => n,Playback(/var/lib/asterisk/sounds/custom/ai1669-welcome)`
+
+`asterisk -rx "dialplan reload"`
+
+نصب روی سرور و تست تماس باقی است. در تماس جدید پیام باید یک بار شنیده شود و پس از UnknownCity مستقیماً ضبط تکرار شود.
