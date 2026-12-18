@@ -26,7 +26,19 @@ public static class DashboardEndpoints
             return await next(context);
         });
         panel.MapGet("/", () => Results.File(Path.Combine(app.Environment.ContentRootPath, "Dashboard", "index.html"), "text/html; charset=utf-8"));
-        panel.MapGet("/api/live", (VoiceHistory history) => history.Snapshot());
+        panel.MapGet("/api/live", (VoiceHistory history, TestRecording recording, HttpResponse response) =>
+        {
+            response.Headers["X-Test-Recording"] = recording.State;
+            return history.Snapshot();
+        });
+        panel.MapPost("/api/sample", (TestRecording recording) => { recording.Arm(); return Results.NoContent(); });
+        panel.MapDelete("/api/sample", (TestRecording recording) => { recording.Clear(); return Results.NoContent(); });
+        panel.MapGet("/api/sample/{id:guid}", (Guid id, TestRecording recording, HttpResponse response) =>
+        {
+            response.Headers["X-Content-Type-Options"] = "nosniff";
+            return recording.Read(id) is { } bytes
+                ? Results.File(bytes, "audio/wav", enableRangeProcessing: true) : Results.NotFound();
+        });
         panel.MapGet("/api/cities", (ICityRepository cities, CancellationToken token) => cities.GetCitiesAsync(token));
         panel.MapGet("/api/devices", async (IDeviceStore devices, CancellationToken token) =>
             Results.Ok(new { devices.Persistent, items = await devices.ListAsync(token) }));

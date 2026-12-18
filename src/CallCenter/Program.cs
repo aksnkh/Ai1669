@@ -40,6 +40,7 @@ builder.Services.AddScoped<ISpeechSynthesizer>(services => services.GetRequiredS
 builder.Services.AddSingleton<ICityRepository, InMemoryCityRepository>();
 builder.Services.AddSingleton<PersianCityMatcher>();
 builder.Services.AddScoped<CheckVoiceCoverage>();
+builder.Services.AddSingleton<TestRecording>();
 builder.Services.AddSingleton(new VoiceHistory(builder.Environment.IsDevelopment()));
 var coverageDb = builder.Configuration.GetConnectionString("Coverage");
 builder.Services.AddSingleton<IDeviceStore>(string.IsNullOrWhiteSpace(coverageDb)

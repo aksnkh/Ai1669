@@ -13,6 +13,7 @@ public sealed class CheckVoiceCoverage(
     IIranianCityRecognizer recognizer,
     ISpeechSynthesizer synthesizer,
     VoiceHistory history,
+    TestRecording recording,
     IHostEnvironment environment,
     IConfiguration configuration,
     ILogger<CheckVoiceCoverage> logger)
@@ -33,6 +34,7 @@ public sealed class CheckVoiceCoverage(
             if (audio is not null)
             {
                 history.Publish(entry);
+                await recording.CaptureAsync(entry.Id, audio, token);
                 transcript = await transcriber.TranscribeAsync(audio, token);
                 entry = entry with { Stt = clock.ElapsedMilliseconds };
             }

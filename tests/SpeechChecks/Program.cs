@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using CallCenter.Application.Abstractions;
+using CallCenter.Application.DTOs;
 using CallCenter.Application.UseCases;
 using CallCenter.Application.Services;
 using CallCenter.Infrastructure.Repositories;
@@ -58,6 +59,24 @@ if (!await service.SaveAsync(device.Id, "تلویزیون", false, default)
     || !await store.DeleteAsync(device.Id, default) || (await store.ListAsync(default)).Count != 0)
     throw new InvalidOperationException("Device update or deletion failed.");
 Console.WriteLine("Request history and device checks passed.");
+
+using var sample = new TestRecording();
+var wav = new byte[48];
+"RIFF"u8.CopyTo(wav);
+"WAVE"u8.CopyTo(wav.AsSpan(8));
+using var stream = new MemoryStream(wav);
+var upload = new AudioUpload(stream, "call.wav", "audio/wav");
+var id = Guid.NewGuid();
+await sample.CaptureAsync(id, upload, default);
+if (sample.Read(id) != null) throw new InvalidOperationException("Sample captured without consent.");
+sample.Arm();
+await sample.CaptureAsync(id, upload, default);
+await sample.CaptureAsync(Guid.NewGuid(), upload, default);
+if (stream.Position != 0 || sample.Read(id)?.SequenceEqual(wav) != true)
+    throw new InvalidOperationException("Test recording changed the input or captured a second attempt.");
+sample.Clear();
+if (sample.Read(id) != null) throw new InvalidOperationException("Sample deletion failed.");
+Console.WriteLine("One-shot WAV checks passed.");
 
 using var http = new HttpClient(new SpeechHandler()) { BaseAddress = new Uri("https://example.invalid/") };
 var speech = new OpenAiSpeechClient(http, Options.Create(new OpenAiOptions { ApiKey = "test" }));

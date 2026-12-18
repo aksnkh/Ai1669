@@ -48,10 +48,47 @@ function render() {
         return row;
     }));
 }
+let sampleState;
+function updateSample(state) {
+    if (!state || state === sampleState) return;
+    sampleState = state;
+    const player = $('sample');
+    player.pause();
+    player.removeAttribute('src');
+    player.hidden = true;
+    if (state === 'off') {
+        $('sampleInfo').textContent = 'فقط برای تماس آزمایشی خودتان. یک فایل WAV تا ۵ دقیقه در حافظه می‌ماند.';
+        $('capture').textContent = 'گرفتن نمونهٔ بعدی';
+    } else if (state === 'armed') {
+        $('sampleInfo').textContent = 'تا ۲ دقیقه منتظر اولین فایل WAV هستیم. با ۶۱۰ تماس بگیرید.';
+        $('capture').textContent = 'لغو';
+    } else {
+        const row = entries.find(x => x.id === state);
+        $('sampleInfo').textContent = row ? 'صدای ورودی درخواست ' + time(row.started) : 'صدای ورودی آزمایشی';
+        player.src = api + 'sample/' + state;
+        player.hidden = false;
+        $('capture').textContent = 'حذف نمونه';
+    }
+    player.load();
+    $('capture').disabled = false;
+}
+$('capture').onclick = async () => {
+    $('capture').disabled = true;
+    $('sampleError').textContent = '';
+    try {
+        await request(api + 'sample', {method:sampleState === 'off' ? 'POST' : 'DELETE', headers:{'X-Dashboard':'1'}});
+        sampleState = null;
+    } catch {
+        $('sampleError').textContent = 'درخواست انجام نشد.';
+        $('capture').disabled = false;
+    }
+};
 let citiesLoaded = false;
 async function poll() {
     try {
-        entries = await read('live');
+        const live = await request(api + 'live');
+        entries = await live.json();
+        updateSample(live.headers.get('X-Test-Recording'));
         const json = JSON.stringify(entries);
         if (previous !== json) {
             if (!entries.length && previous) return location.reload();
