@@ -38,13 +38,18 @@ public sealed class OpenAiSpeechClient(HttpClient client, IOptions<OpenAiOptions
 
     public async Task<byte[]> SynthesizeAsync(string text, CancellationToken cancellationToken)
     {
+        var input = PersianPronunciation.Apply(text);
+        var instructions = "متن را با تلفظ فارسی معیار ایران و با لحن طبیعی، صمیمی و محترمانهٔ یک اپراتور تلفنی بخوان. اعراب واژه‌ها را رعایت کن و بدون تغییر متن، روان و با مکث‌های کوتاه صحبت کن.";
+        if (input.Contains("آچارْ سرویس", StringComparison.Ordinal))
+            instructions += " نام برند «آچارْ سرویس» را بدون کسرهٔ اضافه بخوان. از صدای ر مستقیم به صدای س برو.";
+
         using var request = CreateRequest("audio/speech");
         request.Content = JsonContent.Create(new
         {
             model = options.SpeechModel,
             voice = options.Voice,
-            input = PersianPronunciation.Apply(text),
-            instructions = "متن را با تلفظ فارسی معیار ایران و با لحن طبیعی، صمیمی و محترمانهٔ یک اپراتور تلفنی بخوان. اعراب واژه‌ها را رعایت کن و بدون تغییر متن، روان و با مکث‌های کوتاه صحبت کن.",
+            input,
+            instructions,
             speed = 1.18,
             response_format = "mp3"
         });
