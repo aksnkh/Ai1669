@@ -29,8 +29,12 @@ public sealed partial class PersianCityMatcher
         if (name.Length == 0)
             return false;
 
-        return transcript.Contains($" {name} ", StringComparison.Ordinal)
-            || (name == "بندرعباس" && transcript.Contains(" بندر عباس ", StringComparison.Ordinal));
+        return HasName(name) || (name == "بندرعباس" && HasName("بندر عباس"));
+
+        bool HasName(string city) =>
+            transcript.Contains($" {city} ", StringComparison.Ordinal)
+            || transcript.Contains($" {city}م ", StringComparison.Ordinal)
+            || transcript.Contains($" {city}یم ", StringComparison.Ordinal);
     }
 
     private static string Normalize(string value)

@@ -10,7 +10,10 @@ public sealed class CheckVoiceCoverage(
     ICityRepository repository,
     PersianCityMatcher matcher,
     IIranianCityRecognizer recognizer,
-    ISpeechSynthesizer synthesizer)
+    ISpeechSynthesizer synthesizer,
+    IHostEnvironment environment,
+    IConfiguration configuration,
+    ILogger<CheckVoiceCoverage> logger)
 {
     public async Task<VoiceCoverageReply> ExecuteAsync(AudioUpload audio, CancellationToken cancellationToken)
     {
@@ -23,6 +26,12 @@ public sealed class CheckVoiceCoverage(
         var (status, message) = string.IsNullOrWhiteSpace(transcript)
             ? (CoverageStatus.NoSpeech, "صداتون رو واضح نشنیدم. می‌شه دوباره بگید؟")
             : await GetReplyAsync(transcript, cancellationToken);
+
+        if (environment.IsDevelopment() && configuration.GetValue<bool>("VoiceDiagnostics:Enabled"))
+        {
+            logger.LogInformation("Transcript=[{Transcript}] Status={Status} Reply=[{Reply}]",
+                transcript.ReplaceLineEndings(" "), status, message);
+        }
 
         return new VoiceCoverageReply(status, await synthesizer.SynthesizeAsync(message, cancellationToken));
     }

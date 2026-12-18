@@ -1,8 +1,30 @@
 using System.Net;
 using System.Text.Json;
+using CallCenter.Application.Services;
+using CallCenter.Infrastructure.Repositories;
 using CallCenter.Configuration;
 using CallCenter.Infrastructure.OpenAI;
 using Microsoft.Extensions.Options;
+
+var matcher = new PersianCityMatcher();
+var cities = await new InMemoryCityRepository().GetCitiesAsync(CancellationToken.None);
+foreach (var (sentence, expected) in new[]
+{
+    ("سلام، از تهران تماس می‌گیرم.", "تهران"),
+    ("تهران", "تهران"),
+    ("من تهرانم", "تهران"),
+    ("ما بندر عباسیم", "بندرعباس"),
+    ("از شیراز تماس گرفتم", "شیراز"),
+    ("شیرازه", ""),
+    ("از تبریز تماس می‌گیرم", "")
+})
+{
+    if (string.Join(",", matcher.Find(sentence, cities).Select(city => city.CityName)) != expected)
+        throw new InvalidOperationException($"Unexpected city for {sentence}");
+}
+if (matcher.KeepMentionedNames("از تبریز تماس می‌گیرم", ["شیراز"]).Count != 0)
+    throw new InvalidOperationException("Accepted an unmentioned city.");
+Console.WriteLine("City matching checks passed.");
 
 using var http = new HttpClient(new SpeechHandler()) { BaseAddress = new Uri("https://example.invalid/") };
 var speech = new OpenAiSpeechClient(http, Options.Create(new OpenAiOptions { ApiKey = "test" }));
