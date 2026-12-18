@@ -44,7 +44,7 @@ var app = builder.Build();
 
 if (args is ["--generate-greeting", var outputPath])
 {
-    const string greeting = "سلام، وقتتون بخیر. به سامانه ۱۶۶۹ خوش اومدین. بفرمایید، از کدوم شهر تماس می‌گیرین؟";
+    const string greeting = "سلام، وقتتون بخیر. به سامانه آچار سرویس خوش اومدین. بفرمایید، از کدوم شهر تماس می‌گیرین؟";
     await using var scope = app.Services.CreateAsyncScope();
     var speech = scope.ServiceProvider.GetRequiredService<ISpeechSynthesizer>();
     var audio = await speech.SynthesizeAsync(greeting, CancellationToken.None);
