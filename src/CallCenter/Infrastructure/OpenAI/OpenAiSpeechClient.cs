@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using CallCenter.Application.Abstractions;
 using CallCenter.Application.DTOs;
 using CallCenter.Configuration;
+using CallCenter.Infrastructure.Audio;
 using Microsoft.Extensions.Options;
 
 namespace CallCenter.Infrastructure.OpenAI;
@@ -19,6 +20,9 @@ public sealed class OpenAiSpeechClient(HttpClient client, IOptions<OpenAiOptions
 
     public async Task<string> TranscribeAsync(AudioUpload audio, CancellationToken cancellationToken)
     {
+        if (await TelephoneSilence.IsNearSilentAsync(audio, cancellationToken))
+            return string.Empty;
+
         using var request = CreateRequest("audio/transcriptions");
         using var form = new MultipartFormDataContent();
         var file = new StreamContent(audio.Content);

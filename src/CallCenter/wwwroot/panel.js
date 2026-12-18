@@ -27,7 +27,7 @@ function show(item) {
     $('back').hidden = !selected;
     $('stage').textContent = item.stage;
     $('stage').className = item.stage.startsWith('خطا') ? 'pill bad' : 'pill good';
-    $('heard').textContent = item.transcript ?? '—';
+    $('heard').textContent = item.status === 'NoSpeech' ? 'گفتاری تشخیص داده نشد.' : item.transcript ?? '—';
     $('city').textContent = item.city || '—';
     $('reply').textContent = item.reply || '—';
     $('coverage').textContent = statuses[item.status] || 'بدون نتیجه';

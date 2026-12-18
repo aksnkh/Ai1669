@@ -83,6 +83,34 @@ var speech = new OpenAiSpeechClient(http, Options.Create(new OpenAiOptions { Api
 await speech.SynthesizeAsync("آچار، آچار سرویس، خدمات، توی تهران خدمات داریم. خدماتی خَدَمات", CancellationToken.None);
 Console.WriteLine("Speech request checks passed.");
 
+using var sttHttp = new HttpClient(new TranscriptionHandler()) { BaseAddress = new Uri("https://example.invalid/") };
+var stt = new OpenAiSpeechClient(sttHttp, Options.Create(new OpenAiOptions { ApiKey = "test" }));
+var phone = new byte[16364];
+Convert.FromHexString("52494646E43F000057415645666D74201000000001000100401F0000803E00000200100064617461C03F0000").CopyTo(phone, 0);
+for (int i = 44; i < phone.Length; i += 2) phone[i] = 8;
+phone[12000] = 249;
+async Task<string> Transcribe(byte[] data)
+{
+    using var input = new MemoryStream(data);
+    return await stt.TranscribeAsync(new AudioUpload(input, "call.wav", "audio/wav"), default);
+}
+if (await Transcribe(phone) != "") throw new InvalidOperationException("Near-silence reached STT.");
+phone[^1] = 16;
+if (await Transcribe(phone) != "تهران") throw new InvalidOperationException("Short speech discarded.");
+if (await Transcribe(phone[..50]) != "تهران") throw new InvalidOperationException("Truncated WAV assumed silent.");
+Console.WriteLine("Telephone silence checks passed.");
+
+sealed class TranscriptionHandler : HttpMessageHandler
+{
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        var file = ((MultipartFormDataContent)request.Content!).First();
+        var bytes = await file.ReadAsByteArrayAsync(token);
+        if (!bytes.AsSpan().StartsWith("RIFF"u8)) throw new InvalidOperationException("Missing WAV header.");
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = System.Net.Http.Json.JsonContent.Create(new { text = "تهران" }) };
+    }
+}
+
 sealed class SpeechHandler : HttpMessageHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
