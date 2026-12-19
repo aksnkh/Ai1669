@@ -77,8 +77,8 @@
         >{{r.stage.startsWith('خطا')?r.stage:labels[r.status||'']||r.stage}}</small
       >
     </button>
-    @if(!r.deviceTurn&&r.transcript?.trim()&&r.total!=null){<button (click)="fix(r)">
-      اصلاح شنیدار</button
+    @if(r.transcript?.trim()&&r.total!=null){<button (click)="fix(r)">
+      {{r.deviceTurn?"اصلاح دستگاه":"اصلاح شنیدار"}}</button
     >}
   </div>
   }@empty{

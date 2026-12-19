@@ -61,6 +61,11 @@ builder.Services.AddScoped<ManageDevices>();
 builder.Services.AddSingleton<ICorrectionStore>(string.IsNullOrWhiteSpace(coverageDb)
     ? new MemoryCorrectionStore() : new SqlCorrectionStore(coverageDb));
 builder.Services.AddSingleton<ManageCorrections>();
+if (string.IsNullOrWhiteSpace(coverageDb))
+    builder.Services.AddSingleton<IDeviceCorrectionStore, MemoryDeviceCorrectionStore>();
+else
+    builder.Services.AddSingleton<IDeviceCorrectionStore>(new SqlDeviceCorrectionStore(coverageDb));
+builder.Services.AddSingleton<ManageDeviceCorrections>();
 if (!string.IsNullOrWhiteSpace(coverageDb)) builder.Services.AddHostedService<CorrectionLoader>();
 
 var app = builder.Build();

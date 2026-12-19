@@ -8,7 +8,7 @@ namespace CallCenter.Infrastructure.Streaming;
 internal sealed class RealtimeInput(OpenAiOptions options, Uri endpoint)
 {
     public async Task<string> ListenAsync(ChannelReader<byte[]> input, Action<string> partial,
-        Action stopped, CancellationToken token, bool deviceTurn)
+        Action stopped, CancellationToken token, bool deviceTurn, string deviceHints)
     {
         using var ws = new ClientWebSocket();
         ws.Options.SetRequestHeader("Authorization", "Bearer " + options.ApiKey.Trim());
@@ -30,12 +30,12 @@ internal sealed class RealtimeInput(OpenAiOptions options, Uri endpoint)
                         {
                             model = options.TranscriptionModel, language = "fa",
                             prompt = deviceTurn
-                                ? "پاسخ فارسی به پرسش «دستگاه شما چیه؟» است. نام دستگاه را عیناً بنویس. چیزی حدس نزن."
+                                ? "پاسخ تلفنی فارسی به پرسش «دستگاه شما چیه؟» ممکن است تنها یک کلمه یا نام چندبخشی یک وسیله باشد. فقط گفتار واقعی را بنویس. نام را حدس نزن. واژگان مرتبط: " + deviceHints
                                 : "پاسخ تلفنی فارسی به پرسش «از کدوم شهر تماس می‌گیرین؟» ممکن است فقط نام یک شهر ایران باشد. فقط آنچه را شنیده می‌شود بنویس و نام شهر را حدس نزن."
                         },
                         noise_reduction = new { type = "near_field" },
                         turn_detection = new { type = "server_vad", threshold = 0.5,
-                            prefix_padding_ms = 800, silence_duration_ms = 700 }
+                            prefix_padding_ms = deviceTurn ? 1000 : 800, silence_duration_ms = deviceTurn ? 1100 : 700 }
                     }
                 }
             }
@@ -44,7 +44,7 @@ internal sealed class RealtimeInput(OpenAiOptions options, Uri endpoint)
         while ((await Next(ws, limit.Token)).GetProperty("type").GetString() != "session.updated")
             limit.Token.ThrowIfCancellationRequested();
 
-        limit.CancelAfter(TimeSpan.FromSeconds(7));
+        limit.CancelAfter(TimeSpan.FromSeconds(deviceTurn ? 10 : 7));
         var sending = Upload(ws, input, limit);
         var started = false;
         string? item = null;

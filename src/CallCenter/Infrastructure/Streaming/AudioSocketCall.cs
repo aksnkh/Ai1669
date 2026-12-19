@@ -10,7 +10,11 @@ namespace CallCenter.Infrastructure.Streaming;
 internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, CoverageConversation conversation,
     OpenAiSpeechClient speech, VoiceHistory history, ReplyIntros intros)
 {
-    private volatile ChannelWriter<byte[]>? listening;
+    private readonly object inputLock = new();
+    private ChannelWriter<byte[]>? listening;
+    private readonly Queue<byte[]> onset = new();
+    private int onsetBytes;
+    private bool keepOnset;
     private readonly SemaphoreSlim writeLock = new(1, 1);
     private long lastWrite = Stopwatch.GetTimestamp();
 
@@ -51,9 +55,18 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Cover
             if (type == 3) continue; // DTMF
             if (type != 0x10 || bytes.Length == 0 || bytes.Length % 2 != 0)
                 throw new InvalidDataException("Expected 8 kHz signed linear PCM");
-            var target = listening;
-            if (target != null && !target.TryWrite(bytes))
-                throw new IOException("Realtime input queue full");
+            lock (inputLock)
+            {
+                if (keepOnset)
+                {
+                    // Retain the last 400 ms of caller PCM while the device question ends.
+                    onset.Enqueue(bytes);
+                    onsetBytes += bytes.Length;
+                    while (onsetBytes > 6400) onsetBytes -= onset.Dequeue().Length;
+                }
+                else if (listening != null && !listening.TryWrite(bytes))
+                    throw new IOException("Realtime input queue full");
+            }
         }
     }
 
@@ -148,6 +161,15 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Cover
         await Task.Delay(60, token);
     }
 
+    private async Task Beep(CancellationToken token)
+    {
+        byte[] beep = new byte[24000 * 2 / 5];
+        for (int i = 0; i < beep.Length / 2; i++)
+            BinaryPrimitives.WriteInt16LittleEndian(beep.AsSpan(i * 2), (short)(4000 * Math.Sin(Math.Tau * 800 * i / 24000)));
+        using var tone = new MemoryStream(beep);
+        await Play(tone, () => { }, _ => { }, token);
+    }
+
     private async Task Converse(bool welcome, CancellationToken token)
     {
         var speaker = intros.StartCall();
@@ -156,11 +178,7 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Cover
             var wav = await intros.WelcomeAsync(speaker, speech, token);
             using var audio = new MemoryStream(wav, 44, wav.Length - 44, writable: false);
             await Play(audio, () => { }, _ => { }, token);
-            byte[] beep = new byte[24000 * 2 / 5];
-            for (int i = 0; i < beep.Length / 2; i++)
-                BinaryPrimitives.WriteInt16LittleEndian(beep.AsSpan(i * 2), (short)(4000 * Math.Sin(Math.Tau * 800 * i / 24000)));
-            using var tone = new MemoryStream(beep);
-            await Play(tone, () => { }, _ => { }, token);
+            await Beep(token);
         }
         for (int turn = 1; turn <= 6; turn++)
         {
@@ -175,18 +193,26 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Cover
             try
             {
                 var channel = Channel.CreateBounded<byte[]>(500);
-                listening = channel.Writer;
+                lock (inputLock)
+                {
+                    keepOnset = false;
+                    while (onset.TryDequeue(out var packet))
+                        if (!channel.Writer.TryWrite(packet)) throw new IOException("Onset queue full");
+                    onsetBytes = 0;
+                    listening = channel.Writer;
+                }
                 long? stoppedAt = null;
                 string text;
                 try
                 {
+                    if (deviceTurn) await Beep(token);
                     text = await realtime.ListenAsync(channel.Reader, partial =>
                     {
                         row = row with { Stage = "رونویسی زنده", Transcript = partial };
                         history.Publish(row);
-                    }, () => stoppedAt = clock.ElapsedMilliseconds, token, deviceTurn);
+                    }, () => stoppedAt = clock.ElapsedMilliseconds, token, deviceTurn, conversation.DeviceHints);
                 }
-                finally { listening = null; }
+                finally { lock (inputLock) listening = null; }
 
                 long start = clock.ElapsedMilliseconds;
                 row = row with { Transcript = text, Stage = deviceTurn ? "تشخیص دستگاه" : "تشخیص شهر", Stt = start };
@@ -209,6 +235,8 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Cover
                 output.CancelAfter(TimeSpan.FromSeconds(30));
                 await speech.StreamPcmAsync(reply.Message, (pcm, ct) => Play(pcm, () =>
                 {
+                    if (conversation.City != null && !reply.Finished)
+                        lock (inputLock) keepOnset = true;
                     var now = clock.ElapsedMilliseconds;
                     row = row with { Stage = "پخش زنده", Tts = now - start, FirstAudio = (introStart ?? now) - stoppedAt };
                     history.Publish(row);

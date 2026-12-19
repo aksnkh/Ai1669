@@ -57,7 +57,13 @@ const groups = [
     links: [
       {
         path: "corrections",
-        title: "اصلاح شنیدارها",
+        title: "اصلاح شنیدار شهر",
+        icon: Languages,
+        component: Catalog,
+      },
+      {
+        path: "device-corrections",
+        title: "اصلاح شنیدار دستگاه",
         icon: Languages,
         component: Catalog,
       },

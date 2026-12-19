@@ -13,6 +13,7 @@ interface Item {
   active?: boolean;
   heard?: string;
   cityId?: number;
+  deviceId?: number;
   inSentences?: boolean;
 }
 @Component({ imports: [FormsModule], templateUrl: "catalog.html" })
@@ -20,7 +21,9 @@ export class Catalog {
   route = inject(ActivatedRoute).snapshot;
   title = this.route.data["title"];
   path = this.route.routeConfig!.path!;
-  rules = this.path === "corrections";
+  deviceRules = this.path === "device-corrections";
+  rules = this.deviceRules || this.path === "corrections";
+  devices = signal<{ id: number; name: string }[]>([]);
   live = inject(Live);
   cities = signal<City[]>([]);
   items = signal<Item[]>([]);
@@ -33,7 +36,13 @@ export class Catalog {
     this.edit();
     void this.load();
   }
-  city(id?: number) {
+  destination(item: Item) {
+    if (this.deviceRules)
+      return (
+        this.devices().find((d) => d.id === item.deviceId)?.name ||
+        "دستگاه نامعتبر"
+      );
+    const id = item.cityId;
     return (
       this.cities().find((c) => c.cityId === id)?.cityName || "شهر نامعتبر"
     );
@@ -52,7 +61,9 @@ export class Catalog {
     this.busy.set(true);
     this.error.set("");
     try {
-      if (this.path !== "devices")
+      if (this.deviceRules)
+        this.devices.set((await (await request(api + "devices")).json()).items);
+      else if (this.path !== "devices")
         this.cities.set(await (await request(api + "cities")).json());
       const data = await (await request(api + this.path)).json();
       this.storage.set(
@@ -74,7 +85,9 @@ export class Catalog {
     } catch {
       this.storage.set("");
       this.error.set(
-        "دریافت اطلاعات ممکن نشد. اتصال و جدول‌های دیتابیس را بررسی کنید.",
+        this.deviceRules
+          ? "اتصال و اجرای 04-device-corrections.sql را بررسی کنید."
+          : "دریافت اطلاعات ممکن نشد. اتصال و جدول‌های دیتابیس را بررسی کنید.",
       );
     } finally {
       this.busy.set(false);
@@ -88,7 +101,7 @@ export class Catalog {
         "«" +
           (remove.heard || remove.name) +
           "» حذف شود؟" +
-          (this.rules ? "" : " پوشش این دستگاه از همه شهرها حذف می‌شود."),
+          (this.rules ? "" : " پوشش و اصلاحات شنیداری این دستگاه حذف می‌شوند."),
       )
     )
       return;

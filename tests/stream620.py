@@ -25,7 +25,8 @@ script = [
     ("شهر", "تهران"), ("دستگاه", "نامفهوم"), ("دستگاه", "یخچال و لباسشویی"), ("دستگاه", "یخچالم خراب شده"),
     ("شهر", "بندر عباس"), ("دستگاه", "یخچال"),
     ("شهر", "تهران"), ("دستگاه", ""), ("دستگاه", "چی"), ("دستگاه", "گیراد"),
-    ("شهر", "تهران"), ("دستگاه", "ماشین لباس شویی")
+    ("شهر", "تهران"), ("دستگاه", "ماشین لباس شویی"),
+    ("شهر", "تهران"), ("دستگاه", "یخ جال خراب شده")
 ]
 first_packet = threading.Event()
 ready = threading.Event()
@@ -44,7 +45,11 @@ def realtime(ws):
     assert audio["format"]["rate"] == 24000 and audio["transcription"]["language"] == "fa"
     if len(transcripts) < len(script):
         assert script[len(transcripts)][0] in audio["transcription"]["prompt"]
-    assert audio["turn_detection"]["prefix_padding_ms"] == 800
+    device = "دستگاه" in audio["transcription"]["prompt"]
+    assert audio["turn_detection"]["prefix_padding_ms"] == (1000 if device else 800)
+    assert audio["turn_detection"]["silence_duration_ms"] == (1100 if device else 700)
+    if device:
+        assert "یخچال" in audio["transcription"]["prompt"] and "لباسشویی" in audio["transcription"]["prompt"]
     ws.send('{"type":"session.updated"}')
     if len(transcripts) == len(script):
         ready.set()
@@ -54,6 +59,18 @@ def realtime(ws):
     data = json.loads(ws.recv(timeout=5))
     assert data["type"] == "input_audio_buffer.append"
     assert len(base64.b64decode(data["audio"])) == 960
+    if len(transcripts) == 7:
+        # A caller began answering before the last TTS packet.
+        for _ in range(40):
+            if any(base64.b64decode(data["audio"])):
+                break
+            data = json.loads(ws.recv(timeout=2))
+        else:
+            raise AssertionError("Lost speech onset during device prompt")
+    if len(transcripts) == 11:
+        until = time.monotonic() + 7.3
+        while time.monotonic() < until:
+            ws.recv(timeout=1)
     text = script[len(transcripts)][1]
     transcripts.append(text)
     if text is None:
@@ -131,7 +148,7 @@ def exact(sock, count):
     return data
 
 
-def call(turn_count, with_intro=False, welcome=False):
+def call(turn_count, with_intro=False, welcome=False, tones=0, early=False):
     with socket.create_connection(("127.0.0.1", 19092), timeout=6) as line:
         line.sendall(b"\x01\x00")
         line.sendall(b"\x10" + (bytes.fromhex("16690620")+uuid.uuid4().bytes[4:] if welcome else uuid.uuid4().bytes) + b"\x10\x01\x40" + bytes(320))
@@ -158,6 +175,10 @@ def call(turn_count, with_intro=False, welcome=False):
             if greeting and any(data):
                 greeting -= 1
                 continue
+            samples = struct.unpack("<160h", data)
+            if min(samples) < -1500 and max(samples) > 1500:
+                tones -= 1
+                continue
             if struct.unpack_from("<h", data, 318)[0] < 0:
                 assert count == 0
                 lead_frames += 1
@@ -170,7 +191,10 @@ def call(turn_count, with_intro=False, welcome=False):
                     gaps.append(now - previous)
                 previous = now
                 count += 1
+                if early and count == 18:
+                    line.sendall(b"\x10\x01\x40" + struct.pack("<h", 1234) * 160)
         done.set()
+        assert tones == 0, tones
         assert count == turn_count * 20, count
         assert lead_frames == (12 if with_intro else 0)
         print("Max playback gap (ms):", round(max(gaps) * 1000))
@@ -299,7 +323,7 @@ def run():
         assert all(x["firstAudio"] is not None for x in rows if x is not rows[2])
         dashboard("devices", "POST", dict(name="لباسشویی", active=False))
         dashboard("cities/2", "PUT", city("تهران", True, [1,3]))
-        call(4, with_intro=True)
+        call(4, with_intro=True, tones=30, early=True)
         rows = dashboard("live")[:4]
         assert [x["status"] for x in reversed(rows)] == [
             "AwaitingDevice", "UnknownDevice", "MultipleDevices", "Active"]
@@ -309,16 +333,27 @@ def run():
         assert rows[0]["device"] == "یخچال" and "یخچال" in rows[0]["reply"]
         assert len({x["voice"] for x in path_log[-4:]}) == 1
         toggle(False)
-        call(2)
+        call(2, tones=10)
         result = dashboard("live")[0]
         assert (result["city"],result["device"],result["status"]) == ("بندرعباس","یخچال","Inactive")
-        call(4)
+        call(4, tones=30)
         result = dashboard("live")[0]
         assert result["status"] == "UnknownDevice" and not result["correction"]
         assert "دستگاه" in result["reply"] and "خداحافظ" in result["reply"]
-        call(2)
+        call(2, tones=10)
         result = dashboard("live")[0]
         assert result["device"] == "لباسشویی" and result["status"] == "Inactive"
+        rule = dict(heard="یخ جال", deviceId=1, inSentences=False)
+        dashboard("device-corrections", "POST", rule)
+        dashboard("device-corrections", "POST", rule, 409)
+        dashboard("device-corrections", "POST", dict(rule, heard="لباسشویی"), 400)
+        dashboard("device-corrections/1", "PUT", dict(rule, inSentences=True))
+        call(2, tones=10)
+        result = dashboard("live")[0]
+        assert result["transcript"]=="یخ جال خراب شده"
+        assert result["correction"]==result["device"]=="یخچال" and result["status"]=="Active"
+        dashboard("device-corrections/1", "DELETE")
+        assert not dashboard("device-corrections")["items"]
         with socket.create_connection(("127.0.0.1", 19092), timeout=5) as line:
             line.sendall(b"\x01\x00\x10" + uuid.uuid4().bytes)
             assert ready.wait(4)

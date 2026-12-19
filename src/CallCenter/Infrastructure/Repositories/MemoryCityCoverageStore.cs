@@ -12,7 +12,7 @@ public sealed class MemoryCityCoverageStore(IDeviceStore devices) : ICityCoverag
     {
         var city = items.FirstOrDefault(c => c.CityId == cityId);
         return (await devices.ListAsync(token)).Select(d => new DeviceCoverage(d.Name,
-            d.Active && city is { IsActive: true } && city.DeviceIds.Contains(d.Id))).ToArray();
+            d.Active && city is { IsActive: true } && city.DeviceIds.Contains(d.Id), d.Id)).ToArray();
     }
 
     public async Task<CityCoverage[]> ListAsync(CancellationToken token)

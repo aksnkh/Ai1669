@@ -14,7 +14,7 @@ public sealed class SqlCityCoverageStore(string connectionString) : ICityCoverag
         using var cmd = db.CreateCommand();
         cmd.CommandText = """
             SELECT d.Name, CAST(CASE WHEN c.Active=1 AND d.Active=1 AND m.DeviceId IS NOT NULL
-                                    THEN 1 ELSE 0 END AS bit)
+                                    THEN 1 ELSE 0 END AS bit), d.Id
             FROM dbo.ServiceDevices d
             LEFT JOIN dbo.ServiceCities c ON c.Id=@CityId
             LEFT JOIN dbo.CityDeviceCoverage m ON m.CityId=c.Id AND m.DeviceId=d.Id
@@ -23,7 +23,7 @@ public sealed class SqlCityCoverageStore(string connectionString) : ICityCoverag
         await using var reader = await cmd.ExecuteReaderAsync(token);
         var results = new List<DeviceCoverage>();
         while (await reader.ReadAsync(token))
-            results.Add(new(reader.GetString(0), reader.GetBoolean(1)));
+            results.Add(new(reader.GetString(0), reader.GetBoolean(1), reader.GetInt32(2)));
         return results.ToArray();
     }
 

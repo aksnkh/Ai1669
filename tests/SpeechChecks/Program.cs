@@ -15,6 +15,8 @@ foreach (var (phrase, expectedDevice) in new[]
     ("دستگاهم کولر گازیه", "کولر گازی"),
     ("كولر‌گازی", "کولر گازی"),
     ("یخچالم خراب شده", "یخچال"),
+    ("دستگاهم یخچالمه", "یخچال"),
+    ("یخچالمون روشن نمیشه", "یخچال"),
     ("ماشین لباس شویی", "لباسشویی"),
     ("یخچالی", ""),
     ("هیچکدام", "")
@@ -25,6 +27,8 @@ foreach (var (phrase, expectedDevice) in new[]
 }
 if (PersianDeviceMatcher.Find("کولر و یخچال", catalog).Length != 2)
     throw new InvalidOperationException("Expected two devices.");
+if (PersianDeviceMatcher.Find("لباس شوییمون", [new("ماشین لباسشویی", true)]).Length != 1)
+    throw new InvalidOperationException("Short appliance name was lost.");
 Console.WriteLine("Device matching checks passed.");
 
 var matcher = new PersianCityMatcher();

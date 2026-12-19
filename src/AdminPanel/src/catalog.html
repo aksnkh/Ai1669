@@ -17,6 +17,12 @@
           maxlength="120"
           [(ngModel)]="draft.heard"
       /></label>
+      @if(deviceRules){
+      <label>دستگاه مقصد<select required name="device" [(ngModel)]="draft.deviceId">
+          <option [ngValue]="undefined">انتخاب دستگاه</option>
+          @for(d of devices();track d.id){<option [ngValue]="d.id">{{d.name}}</option>}
+      </select></label>
+      }@else{
       <label
         >شهر مقصد<select required name="city" [(ngModel)]="draft.cityId">
           <option [ngValue]="undefined">انتخاب شهر</option>
@@ -25,16 +31,17 @@
           }
         </select></label
       >
+      }
       <label
         ><input
           type="checkbox"
           name="sentence"
           [(ngModel)]="draft.inSentences"
-        />تطبیق در جمله معرفی شهر</label
+        />تطبیق در جمله معرفی {{deviceRules?"دستگاه":"شهر"}}</label
       >
       <small
         >فقط داخلی ۶۲۰ · برای تطبیق در جمله، فقط نام شنیده‌شده را بنویسید. متن
-        اصلی در تاریخچه حفظ می‌شود.</small
+        اصلی در تاریخچه حفظ می‌شود. @if(deviceRules){مثال «یخ جال» برای «یخ جال خراب شده»}</small
       >
       }@else{
       <label
@@ -65,7 +72,7 @@
   <h2>فهرست {{title}}</h2>
   @for(i of items();track i.id){
   <div class="row">
-    <b>{{rules?i.heard+' ← '+city(i.cityId):i.name}}</b
+    <b>{{rules?i.heard+' ← '+destination(i):i.name}}</b
     ><small
       >{{rules?(i.inSentences?'عبارت و جمله معرفی':'کل
       عبارت'):(i.active?'فعال':'غیرفعال')}}</small

@@ -82,6 +82,14 @@ public static class DashboardEndpoints
             ChangeCity(rules, () => cities.SaveAsync(id, value.CityName, value.IsActive, value.DeviceIds, ct), ct));
         panel.MapDelete("/api/cities/{id:int:min(1)}", (int id, ManageCities cities, ManageCorrections rules, CancellationToken ct) =>
             ChangeCity(rules, () => cities.DeleteAsync(id, ct), ct));
+        panel.MapGet("/api/device-corrections", async (IDeviceCorrectionStore rules, IDeviceStore devices, CancellationToken ct) =>
+            Results.Ok(new { devices.Persistent, items = await rules.ListAsync(ct) }));
+        panel.MapPost("/api/device-corrections", (DeviceCorrection rule, ManageDeviceCorrections service, CancellationToken ct) =>
+            SaveDeviceRule(service, rule with { Id = 0 }, ct));
+        panel.MapPut("/api/device-corrections/{id:int:min(1)}", (int id, DeviceCorrection rule, ManageDeviceCorrections service, CancellationToken ct) =>
+            SaveDeviceRule(service, rule with { Id = id }, ct));
+        panel.MapDelete("/api/device-corrections/{id:int:min(1)}", async (int id, IDeviceCorrectionStore rules, CancellationToken ct) =>
+            await rules.DeleteAsync(id, ct) ? Results.NoContent() : Results.NotFound());
         panel.MapGet("/api/corrections", async (ManageCorrections rules, IDeviceStore devices, CancellationToken token) =>
             Results.Ok(new { devices.Persistent, items = await rules.RefreshAsync(token) }));
         panel.MapPost("/api/corrections", (CorrectionInput input, ManageCorrections rules, CancellationToken token) =>
@@ -105,6 +113,14 @@ public static class DashboardEndpoints
         try { return await rules.Change(write, ct) ? Results.NoContent() : Results.NotFound(); }
         catch (ArgumentException error) { return Results.Problem(error.Message, statusCode: 400); }
         catch (CoverageConflict error) { return Results.Problem(error.Message, statusCode: 409); }
+    }
+
+    private static async Task<IResult> SaveDeviceRule(ManageDeviceCorrections service, DeviceCorrection rule, CancellationToken ct)
+    {
+        try { return await service.SaveAsync(rule, ct) ? Results.NoContent() : Results.NotFound(); }
+        catch (ArgumentException error) { return Results.Problem(error.Message, statusCode: 400); }
+        catch (DuplicateCorrectionException)
+        { return Results.Problem("این شنیدار دستگاه قبلاً ثبت شده است.", statusCode: 409); }
     }
 
     private static async Task<IResult> SaveCorrection(ManageCorrections rules, int id, CorrectionInput input, CancellationToken token)

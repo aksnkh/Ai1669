@@ -7,7 +7,7 @@ public sealed record CityCoverage(int CityId, string CityName, bool IsActive, in
     public ServiceCity ToCity() => new(CityId, CityName, IsActive);
 }
 
-public sealed record DeviceCoverage(string Name, bool Covered);
+public sealed record DeviceCoverage(string Name, bool Covered, int Id = 0);
 
 public interface ICityCoverageStore
 {

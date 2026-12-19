@@ -32,6 +32,6 @@ export class Monitor {
   }
   fix(e: Entry) {
     this.live.phrase = e.transcript || "";
-    this.router.navigate(["/corrections"]);
+    this.router.navigate([e.deviceTurn ? "/device-corrections" : "/corrections"]);
   }
 }

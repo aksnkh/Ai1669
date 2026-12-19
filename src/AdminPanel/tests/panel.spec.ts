@@ -36,6 +36,13 @@ test.beforeEach(async ({ page }) => {
           json: [{ cityName: "شیراز", cityId: 3, isActive: false }],
         });
       case "devices":
+        return route.fulfill({
+          json: {
+            persistent: true,
+            items: [{ id: 1, name: "یخچال", active: true }],
+          },
+        });
+      case "device-corrections":
       case "corrections":
         return route.fulfill({ json: { persistent: false, items: [] } });
       case "speakers":
@@ -84,7 +91,7 @@ test("history opens a correction and preserves transcript", async ({
 test("mobile navigation and first response toggle", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 760 });
   await page.goto("/");
-  await expect(page.locator("nav a")).toHaveCount(9);
+  await expect(page.locator("nav a")).toHaveCount(10);
   for (const link of await page.locator("nav a").all()) {
     await page.getByRole("button", { name: "منو", exact: true }).click();
     const name = await link.innerText();
@@ -163,4 +170,20 @@ test("device turn keeps city and hides city correction action", async ({
   await expect(page.getByText("تهران", { exact: true })).toBeVisible();
   await expect(page.getByText("یخچال", { exact: true })).toBeVisible();
   await expect(page.getByText("اصلاح شنیدار", { exact: true })).toHaveCount(0);
+  await page.getByText("اصلاح دستگاه", { exact: true }).click();
+  await expect(page.locator("input[name=heard]")).toHaveValue(
+    "یخچالم خراب شده",
+  );
+  await page.locator("input[name=heard]").fill("یخ جال");
+  await page.locator("select").selectOption({ label: "یخچال" });
+  const post = page.waitForRequest((r) => r.method() === "POST");
+  await page.getByText("ثبت اصلاح", { exact: true }).click();
+  const req = await post;
+  expect(req.url()).toContain("/device-corrections");
+  expect(req.postDataJSON()).toEqual({
+    heard: "یخ جال",
+    deviceId: 1,
+    inSentences: false,
+  });
+  await expect(page.getByRole("status")).toContainText("ذخیره شد");
 });
