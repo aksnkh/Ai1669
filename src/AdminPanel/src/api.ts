@@ -30,6 +30,8 @@ export interface Entry {
   stage: string;
   transcript: string | null;
   city: string | null;
+  deviceTurn: boolean;
+  device: string | null;
   status: string | null;
   reply: string | null;
   intro: string | null;

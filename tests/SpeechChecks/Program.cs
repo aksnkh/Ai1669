@@ -9,6 +9,24 @@ using CallCenter.Configuration;
 using CallCenter.Infrastructure.OpenAI;
 using Microsoft.Extensions.Options;
 
+DeviceCoverage[] catalog = [new("کولر", false), new("کولر گازی", true), new("یخچال", true), new("لباسشویی", false)];
+foreach (var (phrase, expectedDevice) in new[]
+{
+    ("دستگاهم کولر گازیه", "کولر گازی"),
+    ("كولر‌گازی", "کولر گازی"),
+    ("یخچالم خراب شده", "یخچال"),
+    ("ماشین لباس شویی", "لباسشویی"),
+    ("یخچالی", ""),
+    ("هیچکدام", "")
+})
+{
+    if (string.Join(",", PersianDeviceMatcher.Find(phrase, catalog).Select(x => x.Name)) != expectedDevice)
+        throw new InvalidOperationException($"Unexpected device for {phrase}");
+}
+if (PersianDeviceMatcher.Find("کولر و یخچال", catalog).Length != 2)
+    throw new InvalidOperationException("Expected two devices.");
+Console.WriteLine("Device matching checks passed.");
+
 var matcher = new PersianCityMatcher();
 var cities = await new InMemoryCityRepository().GetCitiesAsync(CancellationToken.None);
 foreach (var (sentence, expected) in new[]

@@ -3,13 +3,12 @@ using System.Diagnostics;
 using System.Threading.Channels;
 using CallCenter.Application.Services;
 using CallCenter.Application.UseCases;
-using CallCenter.Domain.Enums;
 using CallCenter.Infrastructure.OpenAI;
 
 namespace CallCenter.Infrastructure.Streaming;
 
-internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, CheckVoiceCoverage coverage,
-    OpenAiSpeechClient speech, VoiceHistory history, ReplyIntros intros, ManageCorrections corrections)
+internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, CoverageConversation conversation,
+    OpenAiSpeechClient speech, VoiceHistory history, ReplyIntros intros)
 {
     private volatile ChannelWriter<byte[]>? listening;
     private readonly SemaphoreSlim writeLock = new(1, 1);
@@ -23,12 +22,12 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Check
         if (type != 1 || uuid.Length != 16) throw new InvalidDataException("Expected AudioSocket UUID");
         call.CancelAfter(TimeSpan.FromMinutes(3));
 
-        var conversation = Converse(uuid[0] == 0x16 && uuid[1] == 0x69 && uuid[2] == 0x06 && uuid[3] == 0x20, call.Token);
+        var dialogue = Converse(uuid[0] == 0x16 && uuid[1] == 0x69 && uuid[2] == 0x06 && uuid[3] == 0x20, call.Token);
         var receive = Receive(call.Token);
         var keepAlive = KeepAlive(call.Token);
-        await Task.WhenAny(receive, keepAlive, conversation);
+        await Task.WhenAny(receive, keepAlive, dialogue);
         call.Cancel();
-        try { await Task.WhenAll(receive, keepAlive, conversation); }
+        try { await Task.WhenAll(receive, keepAlive, dialogue); }
         catch (OperationCanceledException) when (call.IsCancellationRequested) { }
     }
 
@@ -163,10 +162,13 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Check
             using var tone = new MemoryStream(beep);
             await Play(tone, () => { }, _ => { }, token);
         }
-        for (int attempt = 1; attempt <= 3; attempt++)
+        for (int turn = 1; turn <= 6; turn++)
         {
             var clock = Stopwatch.StartNew();
-            var row = new VoiceRequest(Guid.NewGuid(), DateTimeOffset.UtcNow, "۶۲۰", "در انتظار گفتار");
+            bool deviceTurn = conversation.City != null;
+            var row = new VoiceRequest(Guid.NewGuid(), DateTimeOffset.UtcNow, "۶۲۰",
+                deviceTurn ? "در انتظار نام دستگاه" : "در انتظار گفتار",
+                City: conversation.City?.CityName, DeviceTurn: deviceTurn);
             history.Publish(row);
             using var introLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
             Task intro = Task.CompletedTask;
@@ -182,42 +184,37 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Check
                     {
                         row = row with { Stage = "رونویسی زنده", Transcript = partial };
                         history.Publish(row);
-                    }, () => stoppedAt = clock.ElapsedMilliseconds, token);
+                    }, () => stoppedAt = clock.ElapsedMilliseconds, token, deviceTurn);
                 }
                 finally { listening = null; }
 
                 long start = clock.ElapsedMilliseconds;
-                row = row with { Transcript = text, Stage = "تشخیص شهر", Stt = start };
+                row = row with { Transcript = text, Stage = deviceTurn ? "تشخیص دستگاه" : "تشخیص شهر", Stt = start };
                 history.Publish(row);
                 long? introStart = null;
-                if (attempt == 1 && text.Length > 0 && intros.Pick(speaker) is { } clip)
+                if (turn == 1 && text.Length > 0 && intros.Pick(speaker) is { } clip)
                 {
                     row = row with { Intro = clip.Text };
                     var pcm = new MemoryStream(clip.Wave, 44, clip.Wave.Length - 44, writable: false);
                     intro = Play(pcm, () => introStart = clock.ElapsedMilliseconds, _ => { }, introLifetime.Token);
                     history.Publish(row);
                 }
-                var correction = corrections.Match(text);
-                var (status, message, city) = text.Length == 0
-                    ? (CoverageStatus.NoSpeech, "صداتون رو واضح نشنیدم. می‌شه دوباره بگید؟", null)
-                    : await coverage.GetReplyAsync(correction?.CityName ?? text, token);
-                bool resolved = status is CoverageStatus.Active or CoverageStatus.Inactive;
-                if (!resolved && attempt == 3)
-                    message = "متأسفم، نتونستم شهر رو تشخیص بدم. لطفاً دوباره تماس بگیرید. خداحافظ.";
+                var reply = await conversation.RespondAsync(text, token);
                 row = row with { Stage = "تولید صدا", Recognition = clock.ElapsedMilliseconds - start,
-                    City = city, Status = status.ToString(), Reply = message, Correction = correction?.CityName };
+                    City = reply.City, Status = reply.Status, Reply = reply.Message, Correction = reply.Correction,
+                    Device = reply.Device };
                 history.Publish(row);
                 start = clock.ElapsedMilliseconds;
                 using var output = CancellationTokenSource.CreateLinkedTokenSource(token);
                 output.CancelAfter(TimeSpan.FromSeconds(30));
-                await speech.StreamPcmAsync(message, (pcm, ct) => Play(pcm, () =>
+                await speech.StreamPcmAsync(reply.Message, (pcm, ct) => Play(pcm, () =>
                 {
                     var now = clock.ElapsedMilliseconds;
                     row = row with { Stage = "پخش زنده", Tts = now - start, FirstAudio = (introStart ?? now) - stoppedAt };
                     history.Publish(row);
                 }, gap => row = row with { MaxGapMs = gap }, ct, intro), output.Token, speaker);
                 history.Publish(row with { Stage = "تکمیل شد", Total = clock.ElapsedMilliseconds });
-                if (resolved) break;
+                if (reply.Finished) break;
             }
             catch
             {

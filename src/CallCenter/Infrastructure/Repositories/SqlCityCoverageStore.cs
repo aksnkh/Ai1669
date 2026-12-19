@@ -7,6 +7,26 @@ namespace CallCenter.Infrastructure.Repositories;
 
 public sealed class SqlCityCoverageStore(string connectionString) : ICityCoverageStore
 {
+    public async Task<DeviceCoverage[]> DevicesForCityAsync(int cityId, CancellationToken token)
+    {
+        await using var db = new SqlConnection(connectionString);
+        await db.OpenAsync(token);
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT d.Name, CAST(CASE WHEN c.Active=1 AND d.Active=1 AND m.DeviceId IS NOT NULL
+                                    THEN 1 ELSE 0 END AS bit)
+            FROM dbo.ServiceDevices d
+            LEFT JOIN dbo.ServiceCities c ON c.Id=@CityId
+            LEFT JOIN dbo.CityDeviceCoverage m ON m.CityId=c.Id AND m.DeviceId=d.Id
+            """;
+        cmd.Parameters.Add("@CityId", SqlDbType.Int).Value = cityId;
+        await using var reader = await cmd.ExecuteReaderAsync(token);
+        var results = new List<DeviceCoverage>();
+        while (await reader.ReadAsync(token))
+            results.Add(new(reader.GetString(0), reader.GetBoolean(1)));
+        return results.ToArray();
+    }
+
     public async Task<CityCoverage[]> ListAsync(CancellationToken token)
     {
         await using var db = new SqlConnection(connectionString);

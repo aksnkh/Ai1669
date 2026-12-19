@@ -8,6 +8,13 @@ public sealed class MemoryCityCoverageStore(IDeviceStore devices) : ICityCoverag
         .Select(c => new CityCoverage(c.CityId, c.CityName, c.IsActive, [])).ToArray();
     private int lastId = InMemoryCityRepository.Cities.Max(c => c.CityId);
 
+    public async Task<DeviceCoverage[]> DevicesForCityAsync(int cityId, CancellationToken token)
+    {
+        var city = items.FirstOrDefault(c => c.CityId == cityId);
+        return (await devices.ListAsync(token)).Select(d => new DeviceCoverage(d.Name,
+            d.Active && city is { IsActive: true } && city.DeviceIds.Contains(d.Id))).ToArray();
+    }
+
     public async Task<CityCoverage[]> ListAsync(CancellationToken token)
     {
         var ids = (await devices.ListAsync(token)).Select(d => d.Id).ToHashSet();

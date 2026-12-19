@@ -60,9 +60,8 @@ public sealed class AudioSocketServer(IServiceScopeFactory scopes, IConfiguratio
             using var scope = scopes.CreateScope();
             var services = scope.ServiceProvider;
             var call = new AudioSocketCall(client.GetStream(), new RealtimeInput(settings.Value, endpoint),
-                services.GetRequiredService<CheckVoiceCoverage>(), services.GetRequiredService<OpenAiSpeechClient>(),
-                services.GetRequiredService<VoiceHistory>(), services.GetRequiredService<ReplyIntros>(),
-                services.GetRequiredService<ManageCorrections>());
+                services.GetRequiredService<CoverageConversation>(), services.GetRequiredService<OpenAiSpeechClient>(),
+                services.GetRequiredService<VoiceHistory>(), services.GetRequiredService<ReplyIntros>());
             await call.RunAsync(token);
         }
         catch (EndOfStreamException) { }

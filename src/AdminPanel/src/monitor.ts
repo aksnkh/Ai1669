@@ -19,6 +19,10 @@ export class Monitor {
     Inactive: "خارج از پوشش",
     NoSpeech: "بدون گفتار",
     MultipleCities: "چند شهر",
+    AwaitingDevice: "در انتظار نام دستگاه",
+    UnknownDevice: "دستگاه نامشخص",
+    MultipleDevices: "چند دستگاه",
+    CoverageUnavailable: "بررسی پوشش ممکن نشد",
     UnknownCity: "شهر نامشخص",
   };
   view(e: Entry) {

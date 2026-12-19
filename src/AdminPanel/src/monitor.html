@@ -20,15 +20,16 @@
     <p>{{e.intro}} {{e.reply||'—'}}</p>
   </section>
   <div class="line">
-    شهر شناسایی‌شده <b>{{e.city||'—'}}</b
-    ><span class="pill" [class.bad]="e.status==='Inactive'"
+    شهر شناسایی‌شده <b>{{e.city||'—'}}</b>
+    @if(e.deviceTurn){دستگاه <b>{{e.device||'—'}}</b>}
+    <span class="pill" [class.bad]="e.status==='Inactive'||e.status==='CoverageUnavailable'"
       >{{labels[e.status||'']||'بدون نتیجه'}}</span
     >
     @if(e.correction){<small>اصلاح شنیدار به {{e.correction}}</small>}
   </div>
   <div class="metrics">
     @for(m of [{name:stream?'شنیدن و رونویسی':'گفتار به
-    متن',v:e.stt},{name:'تشخیص شهر',v:e.recognition},{name:stream?'شروع تولید تا
+    متن',v:e.stt},{name:e.deviceTurn?'تشخیص دستگاه':'تشخیص شهر',v:e.recognition},{name:stream?'شروع تولید تا
     پخش':'تولید صدا',v:e.tts},{name:stream?'کل نوبت':'زمان کل
     API',v:e.total}];track m.name){
     <div><small>{{m.name}}</small><b>{{elapsed(m.v)}}</b></div>
@@ -71,12 +72,12 @@
   <div class="row">
     <button class="entry" (click)="view(r)">
       <small>{{time(r.started)}} · {{r.source}}</small
-      ><span>{{r.transcript||r.stage}}</span><b>{{r.city||'—'}}</b
+      ><span>{{r.transcript||r.stage}}</span><b>{{r.city||'—'}}{{r.device?' · '+r.device:''}}</b
       ><small
         >{{r.stage.startsWith('خطا')?r.stage:labels[r.status||'']||r.stage}}</small
       >
     </button>
-    @if(r.transcript?.trim()&&r.total!=null){<button (click)="fix(r)">
+    @if(!r.deviceTurn&&r.transcript?.trim()&&r.total!=null){<button (click)="fix(r)">
       اصلاح شنیدار</button
     >}
   </div>

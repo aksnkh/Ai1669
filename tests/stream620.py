@@ -19,7 +19,14 @@ from websockets.sync.server import serve
 from websockets.exceptions import ConnectionClosed
 
 ROOT = Path(__file__).resolve().parents[1]
-turns = iter(["تهران", "تهران و شیراز", "گیراد", None, "", ""])
+script = [
+    ("شهر", t) for t in ["تهران", "تهران و شیراز", "گیراد", None, "", ""]
+] + [
+    ("شهر", "تهران"), ("دستگاه", "نامفهوم"), ("دستگاه", "یخچال و لباسشویی"), ("دستگاه", "یخچالم خراب شده"),
+    ("شهر", "بندر عباس"), ("دستگاه", "یخچال"),
+    ("شهر", "تهران"), ("دستگاه", ""), ("دستگاه", "چی"), ("دستگاه", "گیراد"),
+    ("شهر", "تهران"), ("دستگاه", "ماشین لباس شویی")
+]
 first_packet = threading.Event()
 ready = threading.Event()
 path_log = []
@@ -35,10 +42,11 @@ def realtime(ws):
     assert config["type"] == "session.update"
     audio = config["session"]["audio"]["input"]
     assert audio["format"]["rate"] == 24000 and audio["transcription"]["language"] == "fa"
-    assert "شهر" in audio["transcription"]["prompt"]
+    if len(transcripts) < len(script):
+        assert script[len(transcripts)][0] in audio["transcription"]["prompt"]
     assert audio["turn_detection"]["prefix_padding_ms"] == 800
     ws.send('{"type":"session.updated"}')
-    if len(transcripts) == 6:
+    if len(transcripts) == len(script):
         ready.set()
         with contextlib.suppress(ConnectionClosed):
             ws.recv(timeout=5)
@@ -46,7 +54,7 @@ def realtime(ws):
     data = json.loads(ws.recv(timeout=5))
     assert data["type"] == "input_audio_buffer.append"
     assert len(base64.b64decode(data["audio"])) == 960
-    text = next(turns)
+    text = script[len(transcripts)][1]
     transcripts.append(text)
     if text is None:
         # No VAD events: timeout must cause a retry, not a city guess.
@@ -289,6 +297,28 @@ def run():
         assert rows[4]["intro"] in intros
         assert all(0 < x["maxGapMs"] < 90 for x in rows)
         assert all(x["firstAudio"] is not None for x in rows if x is not rows[2])
+        dashboard("devices", "POST", dict(name="لباسشویی", active=False))
+        dashboard("cities/2", "PUT", city("تهران", True, [1,3]))
+        call(4, with_intro=True)
+        rows = dashboard("live")[:4]
+        assert [x["status"] for x in reversed(rows)] == [
+            "AwaitingDevice", "UnknownDevice", "MultipleDevices", "Active"]
+        assert "دستگاه شما چیه" in rows[-1]["reply"] and rows[-1]["intro"]
+        assert all(x["city"] == "تهران" for x in rows)
+        assert all(x["deviceTurn"] and not x["intro"] for x in rows[:-1])
+        assert rows[0]["device"] == "یخچال" and "یخچال" in rows[0]["reply"]
+        assert len({x["voice"] for x in path_log[-4:]}) == 1
+        toggle(False)
+        call(2)
+        result = dashboard("live")[0]
+        assert (result["city"],result["device"],result["status"]) == ("بندرعباس","یخچال","Inactive")
+        call(4)
+        result = dashboard("live")[0]
+        assert result["status"] == "UnknownDevice" and not result["correction"]
+        assert "دستگاه" in result["reply"] and "خداحافظ" in result["reply"]
+        call(2)
+        result = dashboard("live")[0]
+        assert result["device"] == "لباسشویی" and result["status"] == "Inactive"
         with socket.create_connection(("127.0.0.1", 19092), timeout=5) as line:
             line.sendall(b"\x01\x00\x10" + uuid.uuid4().bytes)
             assert ready.wait(4)

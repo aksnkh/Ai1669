@@ -138,3 +138,29 @@ test("edit city and replace only its selected devices", async ({ page }) => {
   });
   await expect(page.getByRole("status")).toContainText("ذخیره شد");
 });
+test("device turn keeps city and hides city correction action", async ({
+  page,
+}) => {
+  await page.route("**/dashboard/api/live", (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: "two",
+          source: "۶۲۰",
+          stage: "تکمیل شد",
+          started: new Date().toISOString(),
+          city: "تهران",
+          deviceTurn: true,
+          device: "یخچال",
+          transcript: "یخچالم خراب شده",
+          status: "Active",
+          total: 2600,
+        },
+      ],
+    }),
+  );
+  await page.goto("/#/live");
+  await expect(page.getByText("تهران", { exact: true })).toBeVisible();
+  await expect(page.getByText("یخچال", { exact: true })).toBeVisible();
+  await expect(page.getByText("اصلاح شنیدار", { exact: true })).toHaveCount(0);
+});

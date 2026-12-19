@@ -43,6 +43,7 @@ builder.Services.AddHttpClient<OpenAiSpeechClient>((services, client) =>
 builder.Services.AddScoped<ISpeechTranscriber>(services => services.GetRequiredService<OpenAiSpeechClient>());
 builder.Services.AddScoped<IIranianCityRecognizer>(services => services.GetRequiredService<OpenAiSpeechClient>());
 builder.Services.AddScoped<ISpeechSynthesizer>(services => services.GetRequiredService<OpenAiSpeechClient>());
+builder.Services.AddScoped<CoverageConversation>();
 builder.Services.AddSingleton<ManageCities>();
 builder.Services.AddSingleton<ICityRepository>(sp => sp.GetRequiredService<ManageCities>());
 builder.Services.AddSingleton<PersianCityMatcher>();
