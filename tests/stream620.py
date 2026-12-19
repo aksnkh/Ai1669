@@ -36,6 +36,7 @@ path_log = []
 intros = ["بله، اجازه بدین بررسی کنم...", "یه لحظه لطف می‌کنین...", "خب، خدمتتون عرض کنم که...", "میگما"]
 generated = []
 transcripts = []
+received_device_pcm = []
 
 
 def realtime(ws):
@@ -48,6 +49,8 @@ def realtime(ws):
     if len(transcripts) < len(script):
         assert script[len(transcripts)][0] in audio["transcription"]["prompt"]
     device = "دستگاه" in audio["transcription"]["prompt"]
+    assert audio["turn_detection"]["threshold"] == (0.68 if 6 <= len(transcripts) < 10 else 0.5)
+    assert audio["noise_reduction"]["type"] == "near_field"
     assert audio["turn_detection"]["prefix_padding_ms"] == (1000 if device else 800)
     assert audio["turn_detection"]["silence_duration_ms"] == (1100 if device else 700)
     if device and "تأیید" not in audio["transcription"]["prompt"]:
@@ -64,7 +67,8 @@ def realtime(ws):
     if len(transcripts) == 7:
         # A caller began answering before the last TTS packet.
         for _ in range(40):
-            if any(base64.b64decode(data["audio"])):
+            received_device_pcm.append(base64.b64decode(data["audio"]))
+            if any(received_device_pcm[-1]):
                 break
             data = json.loads(ws.recv(timeout=2))
         else:
@@ -213,6 +217,7 @@ def run():
                Streaming620__MockEndpoint="ws://127.0.0.1:15183/v1/realtime?intent=transcription")
     url = "http://127.0.0.1:15181"
     with contextlib.ExitStack() as stack:
+        env["Streaming620__InputDirectory"] = stack.enter_context(tempfile.TemporaryDirectory())
         env["Streaming620__IntroDirectory"] = stack.enter_context(tempfile.TemporaryDirectory())
         httpd = stack.enter_context(http.server.ThreadingHTTPServer(("127.0.0.1", 15182), Speech))
         ws = stack.enter_context(serve(realtime, "127.0.0.1", 15183))
@@ -325,7 +330,45 @@ def run():
         assert all(x["firstAudio"] is not None for x in rows if x is not rows[2])
         dashboard("devices", "POST", dict(name="لباسشویی", active=False))
         dashboard("cities/2", "PUT", city("تهران", True, [1,3]))
+        def capture_state():
+            with urllib.request.urlopen(url+"/dashboard/api/live") as res:
+                return res.headers["X-620-Recording"]
+        normal = dashboard("input620")
+        assert not normal["enabled"] and capture_state() == "off"
+        profile = dict(enabled=True, gainDb=-2, threshold=0.68)
+        dashboard("input620", "PUT", dict(profile, gainDb=12), 400)
+        dashboard("input620", "PUT", dict(profile, threshold=0.99), 400)
+        dashboard("input620", "PUT", profile, 200)
+        assert dashboard("input620") == profile
+        dashboard("sample620/city", "POST")
+        assert capture_state()=="city"
+        dashboard("sample620", "DELETE")
+        assert capture_state()=="off"
+        dashboard("sample620/device", "POST")
+        assert capture_state()=="device"
         call(4, with_intro=True, tones=30, early=True)
+        sid = capture_state()
+        assert sid == dashboard("live")[2]["id"]
+        sample_url = url+"/dashboard/api/sample620/"+sid
+        def wav(track, rate):
+            with urllib.request.urlopen(sample_url+"/"+track) as res:
+                assert "no-store" in res.headers["Cache-Control"]
+                data = res.read()
+            assert data[:4]==b"RIFF" and struct.unpack_from("<I", data, 24)[0]==rate
+            assert struct.unpack_from("<I", data, 40)[0]==len(data)-44
+            return data[44:]
+        raw = wav("raw",8000)
+        sent = wav("sent",24000)
+        assert struct.pack("<h",1234)*160 in raw and len(sent)==3*len(raw)
+        assert sent.startswith(b"".join(received_device_pcm)) and any(sent)
+        dashboard("sample620","DELETE")
+        assert capture_state()=="off"
+        try:
+            urllib.request.urlopen(sample_url+"/raw")
+            raise AssertionError("Deleted audio available")
+        except urllib.error.HTTPError as error:
+            assert error.code==404
+        dashboard("input620","PUT",normal,200)
         rows = dashboard("live")[:4]
         assert [x["status"] for x in reversed(rows)] == [
             "AwaitingDevice", "UnknownDevice", "MultipleDevices", "Active"]

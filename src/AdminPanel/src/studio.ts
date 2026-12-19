@@ -1,4 +1,5 @@
 import { Component, inject, signal } from "@angular/core";
+import { Input620 } from "./input620";
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute } from "@angular/router";
 import { Live, api, request, message, time } from "./api";
@@ -6,7 +7,7 @@ interface Intros {
   enabled: boolean;
   items: { text: string; index: number; ready: boolean }[];
 }
-@Component({ imports: [FormsModule], templateUrl: "studio.html" })
+@Component({ imports: [FormsModule, Input620], templateUrl: "studio.html" })
 export class Studio {
   route = inject(ActivatedRoute).snapshot;
   path = this.route.routeConfig?.path;

@@ -60,9 +60,30 @@ public static class DashboardEndpoints
         panel.MapGet("/api/intros/{index:int}", (int index, ReplyIntros intros) =>
             intros.Preview(index) is string path ? Results.File(path, "audio/wav", enableRangeProcessing: true)
                 : Results.NotFound());
-        panel.MapGet("/api/live", (VoiceHistory history, TestRecording recording, HttpResponse response) =>
+        panel.MapGet("/api/input620", (InputSettings settings) => Results.Ok(settings.Current));
+        panel.MapPut("/api/input620", (InputProfile value, InputSettings settings) =>
+        {
+            if (!value.Valid()) return Results.Problem("مقادیر تنظیم صدا معتبر نیست.", statusCode: 400);
+            settings.Save(value);
+            return Results.Ok(value);
+        });
+        panel.MapPost("/api/sample620/{stage}", (string stage, InputSample sample) =>
+        {
+            if (stage is not ("city" or "device")) return Results.BadRequest();
+            sample.Arm(stage == "device");
+            return Results.NoContent();
+        });
+        panel.MapDelete("/api/sample620", (InputSample sample) => { sample.Clear(); return Results.NoContent(); });
+        panel.MapGet("/api/sample620/{id:guid}/{track}", (Guid id, string track, InputSample sample, HttpResponse response) =>
+        {
+            response.Headers["X-Content-Type-Options"] = "nosniff";
+            return track is "raw" or "sent" && sample.Read(id, track == "sent") is { } bytes
+                ? Results.File(bytes, "audio/wav", enableRangeProcessing: true) : Results.NotFound();
+        });
+        panel.MapGet("/api/live", (VoiceHistory history, TestRecording recording, InputSample sample, HttpResponse response) =>
         {
             response.Headers["X-Test-Recording"] = recording.State;
+            response.Headers["X-620-Recording"] = sample.State;
             return history.Snapshot();
         });
         panel.MapPost("/api/sample", (TestRecording recording) => { recording.Arm(); return Results.NoContent(); });

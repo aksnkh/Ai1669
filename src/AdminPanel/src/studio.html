@@ -1,4 +1,5 @@
 <h1>{{title}}</h1>
+@if(path==='sample'){<app-input620/>}
 <article>
   @switch(path){ @case('intros'){
   <p>
@@ -30,6 +31,7 @@
   </div>
   } }@else if(!busy()){<button (click)="intro()">تلاش دوباره</button>}}
   @case('sample'){ @let s=live.sample();
+  <h2>نمونه فایل داخلی ۶۱۰</h2>
   <p>
     فقط برای تماس آزمایشی خودتان. یک فایل WAV تا پنج دقیقه در حافظه می‌ماند.
   </p>

@@ -49,6 +49,7 @@ export const time = (s: string) => new Date(s).toLocaleTimeString("fa-IR");
 export class Live {
   rows = signal<Entry[]>([]);
   sample = signal("");
+  streamSample = signal("");
   online = signal<boolean | null>(null);
   clock = signal("");
   selected = signal("");
@@ -60,6 +61,7 @@ export class Live {
     try {
       const r = await request(api + "live");
       this.rows.set(await r.json());
+      this.streamSample.set(r.headers.get("X-620-Recording") || "");
       this.sample.set(r.headers.get("X-Test-Recording") || "");
       this.online.set(true);
     } catch {

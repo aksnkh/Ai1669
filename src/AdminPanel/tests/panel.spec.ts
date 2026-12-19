@@ -187,3 +187,53 @@ test("device turn keeps city and hides city correction action", async ({
   });
   await expect(page.getByRole("status")).toContainText("ذخیره شد");
 });
+test("noisy mode settings and one device sample on mobile", async ({
+  page,
+}) => {
+  let state = "off";
+  const id = "81f32c96-5cb9-48e8-9110-e86719b028af";
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.route("**/dashboard/api/live", (route) =>
+    route.fulfill({
+      headers: { "X-620-Recording": state, "X-Test-Recording": "off" },
+      json: [],
+    }),
+  );
+  await page.route("**/dashboard/api/input620", (route) =>
+    route.fulfill({
+      json:
+        route.request().method() === "PUT"
+          ? route.request().postDataJSON()
+          : { enabled: false, gainDb: 0, threshold: 0.65 },
+    }),
+  );
+  await page.route("**/dashboard/api/sample620/device", (route) => {
+    state = "device";
+    return route.fulfill({ status: 204 });
+  });
+  await page.route("**/dashboard/api/sample620", (route) => {
+    state = "off";
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/#/sample");
+  await page.getByLabel("حالت محیط شلوغ").check();
+  await page.getByRole("slider").first().press("ArrowRight");
+  const saved = page.waitForRequest((r) => r.method() === "PUT");
+  await page.getByText("ذخیره تنظیمات صدا").click();
+  expect((await saved).postDataJSON()).toEqual({
+    enabled: true,
+    threshold: 0.66,
+    gainDb: 0,
+  });
+  await expect(page.getByRole("status")).toContainText("تماس بعدی");
+  await page.getByText("گرفتن نمونه ۶۲۰").click();
+  await expect(page.getByText("لغو ضبط")).toBeVisible();
+  state = id;
+  await expect(page.locator("app-input620 audio")).toHaveCount(2);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+  await page.getByText("حذف نمونه ۶۲۰").click();
+  await expect(page.getByText("گرفتن نمونه ۶۲۰")).toBeVisible();
+  await expect(page.locator("app-input620 audio")).toHaveCount(0);
+});

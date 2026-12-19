@@ -49,6 +49,8 @@ builder.Services.AddSingleton<ICityRepository>(sp => sp.GetRequiredService<Manag
 builder.Services.AddSingleton<PersianCityMatcher>();
 builder.Services.AddScoped<CheckVoiceCoverage>();
 builder.Services.AddSingleton<TestRecording>();
+builder.Services.AddSingleton<CallCenter.Infrastructure.Streaming.InputSettings>();
+builder.Services.AddSingleton<CallCenter.Infrastructure.Streaming.InputSample>();
 builder.Services.AddSingleton(new VoiceHistory(builder.Environment.IsDevelopment()));
 var coverageDb = builder.Configuration.GetConnectionString("Coverage");
 if (string.IsNullOrWhiteSpace(coverageDb))

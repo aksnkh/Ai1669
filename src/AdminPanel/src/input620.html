@@ -1,0 +1,142 @@
+<article>
+  <div class="line">
+    <h2>تنظیم صدای ورودی</h2>
+    <span class="pill">داخلی ۶۲۰</span>
+  </div>
+  @if (profile(); as p) {
+    <fieldset [disabled]="busy()" (change)="note.set('')">
+      <label
+        ><input type="checkbox" [(ngModel)]="p.enabled" />حالت محیط شلوغ</label
+      >
+      @if (p.enabled) {
+        <section>
+          کاهش صدای بم و نویز ضعیف قبل از ارسال به OpenAI. صدای گفت‌وگوی نزدیک
+          ممکن است همچنان شنیده شود.
+        </section>
+        <div class="controls">
+          <label
+            >آستانه تشخیص گفتار · <b dir="ltr">{{ p.threshold }}</b>
+            <input
+              type="range"
+              dir="ltr"
+              min="0.35"
+              max="0.85"
+              step="0.01"
+              [(ngModel)]="p.threshold"
+            />
+            <small
+              >اگر صدای اطراف شروع گفتار محسوب می‌شود، کمی بیشتر کنید. اگر
+              کلمه‌های کوتاه جا می‌افتند، کمتر کنید.</small
+            ></label
+          >
+          <label
+            >تقویت صدای ورودی · <b dir="ltr">{{ p.gainDb }} dB</b>
+            <input
+              type="range"
+              dir="ltr"
+              min="-6"
+              max="6"
+              step="1"
+              [(ngModel)]="p.gainDb"
+            />
+            <small
+              >این تنظیم بلندی صدای دریافتی را در برنامه تغییر می‌دهد. از صفر
+              شروع کنید.</small
+            ></label
+          >
+        </div>
+      } @else {
+        <small
+          >حالت عادی با آستانه ۰٫۵ و بدون فیلتر محلی یا تغییر بلندی صدا</small
+        >
+      }
+      <div class="line">
+        <button class="primary" (click)="save(p)">ذخیره تنظیمات صدا</button>
+        @if (p.enabled) {
+          <button (click)="p.threshold = 0.65; p.gainDb = 0; note.set('')">
+            بازنشانی مقادیر
+          </button>
+        }
+      </div>
+    </fieldset>
+  } @else if (!busy()) {
+    <button (click)="load()">تلاش دوباره</button>
+  }
+  @if (note()) {
+    <p role="status">{{ note() }}</p>
+  }
+  @if (error()) {
+    <p role="alert">{{ error() }}</p>
+  }
+</article>
+<article>
+  <h2>مقایسه صدای ورودی و ارسالی ۶۲۰</h2>
+  <p>
+    فقط برای تماس آزمایشی خودتان در محیطی که افراد حاضر با ضبط موافق‌اند. اولین
+    نوبت انتخاب‌شده طی دو دقیقه آینده ضبط می‌شود و نمونه تا پنج دقیقه در حافظه
+    می‌ماند.
+  </p>
+  @let state = live.streamSample();
+  @if (state === "off") {
+    <div class="line">
+      <label
+        ><input type="radio" name="stage" value="city" [(ngModel)]="stage" />نام
+        شهر</label
+      >
+      <label
+        ><input
+          type="radio"
+          name="stage"
+          value="device"
+          [(ngModel)]="stage"
+        />نام دستگاه</label
+      >
+    </div>
+  } @else if (state === "city" || state === "device") {
+    <p>
+      منتظر پاسخ {{ state === "city" ? "شهر" : "دستگاه" }} در داخلی ۶۲۰ هستیم.
+    </p>
+  } @else if (state === "recording") {
+    <p>در حال دریافت صدا…</p>
+  } @else if (state) {
+    @if (row(state); as r) {
+      <p>
+        {{ time(r.started) }} · متن دریافتی · {{ r.transcript || "بدون متن" }}
+      </p>
+    }
+    <div class="controls">
+      <label
+        >صدای تلفن پیش از فیلتر<audio
+          #raw
+          controls
+          preload="none"
+          (play)="pauseOthers(raw)"
+          [src]="api + 'sample620/' + state + '/raw'"
+        ></audio
+      ></label>
+      <label
+        >صدای ارسالی به OpenAI<audio
+          #sent
+          controls
+          preload="none"
+          (play)="pauseOthers(sent)"
+          [src]="api + 'sample620/' + state + '/sent'"
+        ></audio
+      ></label>
+    </div>
+  }
+  <button
+    [disabled]="busy() || !state || (!live.online() && state === 'off')"
+    (click)="capture(state)"
+  >
+    {{
+      !state
+        ? "دریافت وضعیت…"
+        : state === "off"
+          ? "گرفتن نمونه ۶۲۰"
+          : state === "city" || state === "device" || state === "recording"
+            ? "لغو ضبط"
+            : "حذف نمونه ۶۲۰"
+    }}
+  </button>
+</article>

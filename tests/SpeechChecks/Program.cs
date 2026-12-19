@@ -1,3 +1,4 @@
+using CallCenter.Infrastructure.Streaming;
 using System.Net;
 using System.Text.Json;
 using CallCenter.Application.Abstractions;
@@ -8,6 +9,48 @@ using CallCenter.Infrastructure.Repositories;
 using CallCenter.Configuration;
 using CallCenter.Infrastructure.OpenAI;
 using Microsoft.Extensions.Options;
+
+static double FilterRatio(int hz, int amplitude)
+{
+    var filter = new TelephoneFilter(new(true, 0, 0.65));
+    double before = 0, after = 0;
+    for (int frame = 0; frame < 50; frame++)
+    {
+        var input = new byte[320];
+        for (int i = 0; i < 160; i++)
+            BitConverter.TryWriteBytes(input.AsSpan(i * 2), (short)(amplitude * Math.Sin(Math.Tau * hz * (160 * frame + i) / 8000)));
+        var output = filter.Process(input);
+        if (output.Length != input.Length || !ReferenceEquals(input, new TelephoneFilter(InputProfile.Default).Process(input)))
+            throw new InvalidOperationException("PCM timing or bypass changed");
+        if (frame < 20) continue;
+        for (int i = 0; i < 320; i += 2)
+        {
+            before += Math.Pow(BitConverter.ToInt16(input, i), 2);
+            after += Math.Pow(BitConverter.ToInt16(output, i), 2);
+        }
+    }
+    return Math.Sqrt(after / before);
+}
+
+var humRatio = FilterRatio(50, 2000);
+var voiceRatio = FilterRatio(1000, 2000);
+var quietRatio = FilterRatio(1000, 90);
+Console.WriteLine($"620 filter ratios: hum={humRatio:F3}, speech band={voiceRatio:F3}, quiet={quietRatio:F3}");
+if (humRatio > 0.15 || voiceRatio is < 0.95 or > 1.05 || quietRatio > 0.3)
+    throw new InvalidOperationException("Unexpected filter response");
+using (var capture = new InputSample())
+{
+    var turn = Guid.NewGuid();
+    capture.Arm(true);
+    if (capture.Begin(Guid.NewGuid(), false) || !capture.Begin(turn,true))
+        throw new InvalidOperationException("Wrong recording target");
+    capture.Clear();
+    capture.Arm(false);
+    capture.Append(turn, new byte[320], new byte[960]);
+    capture.Finish(turn);
+    if (capture.State != "city" || capture.Read(turn, false) != null)
+        throw new InvalidOperationException("Cancelled recording resurfaced");
+}
 
 DeviceCoverage[] catalog = [new("کولر", false), new("کولر گازی", true), new("یخچال", true), new("لباسشویی", false)];
 foreach (var (phrase, expectedDevice) in new[]

@@ -206,7 +206,7 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Cover
                 try
                 {
                     if (deviceTurn) await Beep(token);
-                    text = await realtime.ListenAsync(channel.Reader, partial =>
+                    text = await realtime.ListenAsync(row.Id, channel.Reader, partial =>
                     {
                         row = row with { Stage = "رونویسی زنده", Transcript = partial };
                         history.Publish(row);

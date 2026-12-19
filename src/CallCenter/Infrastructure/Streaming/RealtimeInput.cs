@@ -5,9 +5,9 @@ using CallCenter.Configuration;
 
 namespace CallCenter.Infrastructure.Streaming;
 
-internal sealed class RealtimeInput(OpenAiOptions options, Uri endpoint)
+internal sealed class RealtimeInput(OpenAiOptions options, Uri endpoint, InputProfile profile, InputSample sample)
 {
-    public async Task<string> ListenAsync(ChannelReader<byte[]> input, Action<string> partial,
+    public async Task<string> ListenAsync(Guid turn, ChannelReader<byte[]> input, Action<string> partial,
         Action stopped, CancellationToken token, bool deviceTurn, string deviceHints, bool confirming)
     {
         using var ws = new ClientWebSocket();
@@ -36,7 +36,7 @@ internal sealed class RealtimeInput(OpenAiOptions options, Uri endpoint)
                                 : "پاسخ تلفنی فارسی به پرسش «از کدوم شهر تماس می‌گیرین؟» ممکن است فقط نام یک شهر ایران باشد. فقط آنچه را شنیده می‌شود بنویس و نام شهر را حدس نزن."
                         },
                         noise_reduction = new { type = "near_field" },
-                        turn_detection = new { type = "server_vad", threshold = 0.5,
+                        turn_detection = new { type = "server_vad", threshold = profile.VadThreshold,
                             prefix_padding_ms = deviceTurn ? 1000 : 800, silence_duration_ms = deviceTurn ? 1100 : 700 }
                     }
                 }
@@ -47,7 +47,8 @@ internal sealed class RealtimeInput(OpenAiOptions options, Uri endpoint)
             limit.Token.ThrowIfCancellationRequested();
 
         limit.CancelAfter(TimeSpan.FromSeconds(deviceTurn ? 10 : 7));
-        var sending = Upload(ws, input, limit);
+        Guid? recording = sample.Begin(turn, deviceTurn) ? turn : null;
+        var sending = Upload(ws, input, limit, recording);
         var started = false;
         string? item = null;
         var text = "";
@@ -88,18 +89,22 @@ internal sealed class RealtimeInput(OpenAiOptions options, Uri endpoint)
             limit.Cancel();
             try { await sending; }
             catch (OperationCanceledException) when (limit.IsCancellationRequested) { }
+            finally { if (recording.HasValue) sample.Finish(turn); }
         }
     }
 
-    private static async Task Upload(ClientWebSocket ws, ChannelReader<byte[]> input, CancellationTokenSource limit)
+    private async Task Upload(ClientWebSocket ws, ChannelReader<byte[]> input, CancellationTokenSource limit, Guid? recording)
     {
         var converter = new PhoneAudio();
+        var filter = new TelephoneFilter(profile);
         try
         {
             await foreach (var packet in input.ReadAllAsync(limit.Token))
             {
-                var audio = Convert.ToBase64String(converter.Upsample(packet));
+                var pcm = converter.Upsample(filter.Process(packet));
+                var audio = Convert.ToBase64String(pcm);
                 await Send(ws, new { type = "input_audio_buffer.append", audio }, limit.Token);
+                if (recording is Guid id) sample.Append(id, packet, pcm);
             }
         }
         catch
