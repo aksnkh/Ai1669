@@ -5,7 +5,7 @@ namespace CallCenter.Infrastructure.Repositories;
 
 public sealed class InMemoryCityRepository : ICityRepository
 {
-    private static readonly IReadOnlyList<ServiceCity> Cities = Array.AsReadOnly(new ServiceCity[]
+    internal static readonly IReadOnlyList<ServiceCity> Cities = Array.AsReadOnly(new ServiceCity[]
     {
         new(1, "بندرعباس", true),
         new(2, "تهران", true),

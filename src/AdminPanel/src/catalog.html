@@ -1,19 +1,7 @@
 <h1>{{title}}</h1>
 @if(error()){
 <p role="alert">{{error()}} <button (click)="load()">تلاش دوباره</button></p>
-} @if(path==='cities'){
-<article>
-  <h2>وضعیت پوشش</h2>
-  <small>فهرست ثابت نسخه آزمایشی</small> @for(c of cities();track c.cityId){
-  <div class="row">
-    <b>{{c.cityName}}</b
-    ><span class="pill" [class.bad]="!c.isActive"
-      >{{c.isActive?'فعال':'غیرفعال'}}</span
-    >
-  </div>
-  }
-</article>
-}@else{
+}
 <article>
   <div class="line">
     <h2>{{draft.id?'ویرایش':'افزودن'}} {{rules?'اصلاح شنیدار':'دستگاه'}}</h2>
@@ -92,4 +80,3 @@
   </p>
   }
 </article>
-}

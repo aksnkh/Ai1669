@@ -43,12 +43,17 @@ builder.Services.AddHttpClient<OpenAiSpeechClient>((services, client) =>
 builder.Services.AddScoped<ISpeechTranscriber>(services => services.GetRequiredService<OpenAiSpeechClient>());
 builder.Services.AddScoped<IIranianCityRecognizer>(services => services.GetRequiredService<OpenAiSpeechClient>());
 builder.Services.AddScoped<ISpeechSynthesizer>(services => services.GetRequiredService<OpenAiSpeechClient>());
-builder.Services.AddSingleton<ICityRepository, InMemoryCityRepository>();
+builder.Services.AddSingleton<ManageCities>();
+builder.Services.AddSingleton<ICityRepository>(sp => sp.GetRequiredService<ManageCities>());
 builder.Services.AddSingleton<PersianCityMatcher>();
 builder.Services.AddScoped<CheckVoiceCoverage>();
 builder.Services.AddSingleton<TestRecording>();
 builder.Services.AddSingleton(new VoiceHistory(builder.Environment.IsDevelopment()));
 var coverageDb = builder.Configuration.GetConnectionString("Coverage");
+if (string.IsNullOrWhiteSpace(coverageDb))
+    builder.Services.AddSingleton<ICityCoverageStore, MemoryCityCoverageStore>();
+else
+    builder.Services.AddSingleton<ICityCoverageStore>(new SqlCityCoverageStore(coverageDb));
 builder.Services.AddSingleton<IDeviceStore>(string.IsNullOrWhiteSpace(coverageDb)
     ? new MemoryDeviceStore() : new SqlDeviceStore(coverageDb));
 builder.Services.AddScoped<ManageDevices>();

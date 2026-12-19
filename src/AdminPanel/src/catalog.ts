@@ -54,7 +54,6 @@ export class Catalog {
     try {
       if (this.path !== "devices")
         this.cities.set(await (await request(api + "cities")).json());
-      if (this.path === "cities") return;
       const data = await (await request(api + this.path)).json();
       this.storage.set(
         data.persistent
@@ -83,7 +82,15 @@ export class Catalog {
   }
   async save(remove?: Item) {
     if (this.busy() || !this.storage()) return;
-    if (remove && !confirm("«" + (remove.heard || remove.name) + "» حذف شود؟"))
+    if (
+      remove &&
+      !confirm(
+        "«" +
+          (remove.heard || remove.name) +
+          "» حذف شود؟" +
+          (this.rules ? "" : " پوشش این دستگاه از همه شهرها حذف می‌شود."),
+      )
+    )
       return;
     const { id, ...body } = remove || this.draft;
     this.busy.set(true);

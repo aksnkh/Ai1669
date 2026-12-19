@@ -28,6 +28,8 @@ curl.exe --fail -F "audio=@sample.wav" https://localhost:7209/api/voice-coverage
 
 پاسخ موفق `audio/mpeg` است. هدر `X-Coverage-Status` یکی از مقادیر `Active`، `Inactive`، `UnknownCity`، `MultipleCities` و `NoSpeech` را نشان می‌دهد. هدر `X-Audio-Generated-By: AI` نشان می‌دهد که صدا مصنوعی است. رابط کاربر باید هنگام پخش این موضوع را به کاربر اطلاع دهد. خطاهای HTTP در قالب Problem Details گزارش می‌شوند.
 
+پیش از اجرای نسخه جدید با SQL Server، [اسکریپت شهرها](database/03-city-coverage.sql) را در دیتابیس پروژه پس از coverage.sql اجرا کنید. مقادیر اولیه زیر در پنل Angular قابل ویرایش‌اند.
+
 | شناسه | شهر | خدمات فعال |
 | --- | --- | --- |
 | 1 | بندرعباس | بله |
@@ -40,7 +42,7 @@ curl.exe --fail -F "audio=@sample.wav" https://localhost:7209/api/voice-coverage
 
 ## ساختار
 
-تنها پروژهٔ Solution در `src/CallCenter` قرار دارد. Controller فایل را اعتبارسنجی می‌کند و عملیات را به Application می‌سپارد. Application از قراردادهای تبدیل گفتار، تولید صدا و خواندن شهرها استفاده می‌کند. Infrastructure کلاینت OpenAI و مخزن درون‌حافظه‌ای را فراهم می‌کند. برای اتصال آتی به SQL Server، پیاده‌سازی `ICityRepository` را جایگزین و ثبت آن را در `Program.cs` تغییر دهید.
+تنها پروژهٔ Solution در `src/CallCenter` قرار دارد. Controller فایل را اعتبارسنجی می‌کند و عملیات را به Application می‌سپارد. Application از قراردادهای تبدیل گفتار، تولید صدا و خواندن شهرها استفاده می‌کند. Infrastructure کلاینت OpenAI و مخزن SQL Server یا حافظه‌ای را فراهم می‌کند. مدیریت پوشش با SqlClient و SQL پارامتری و Stored Procedure انجام می‌شود.
 
 اگر در تنظیمات محلی یا متغیر محیطی `OpenAI__TranscriptionModel` مدل دیگری گذاشته‌اید، برای استفاده از مدل پیش‌فرض جدید، آن مقدار را به `gpt-4o-transcribe` تغییر دهید.
 

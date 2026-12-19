@@ -10,6 +10,7 @@ namespace CallCenter.Controllers;
 
 public static class DashboardEndpoints
 {
+    public sealed record CityInput(string? CityName, bool? IsActive, int[]? DeviceIds);
     public sealed record DeviceInput(string? Name, bool Active);
     public sealed record IntroInput(bool Enabled);
     public sealed record CorrectionInput(string? Heard, int CityId, bool InSentences);
@@ -73,6 +74,14 @@ public static class DashboardEndpoints
                 ? Results.File(bytes, "audio/wav", enableRangeProcessing: true) : Results.NotFound();
         });
         panel.MapGet("/api/cities", (ICityRepository cities, CancellationToken token) => cities.GetCitiesAsync(token));
+        panel.MapGet("/api/city-coverage", async (ManageCities cities, IDeviceStore devices, CancellationToken ct) =>
+            Results.Ok(new { devices.Persistent, items = await cities.ListAsync(ct), devices = await devices.ListAsync(ct) }));
+        panel.MapPost("/api/cities", (CityInput value, ManageCities cities, ManageCorrections rules, CancellationToken ct) =>
+            ChangeCity(rules, () => cities.SaveAsync(0, value.CityName, value.IsActive, value.DeviceIds, ct), ct));
+        panel.MapPut("/api/cities/{id:int:min(1)}", (int id, CityInput value, ManageCities cities, ManageCorrections rules, CancellationToken ct) =>
+            ChangeCity(rules, () => cities.SaveAsync(id, value.CityName, value.IsActive, value.DeviceIds, ct), ct));
+        panel.MapDelete("/api/cities/{id:int:min(1)}", (int id, ManageCities cities, ManageCorrections rules, CancellationToken ct) =>
+            ChangeCity(rules, () => cities.DeleteAsync(id, ct), ct));
         panel.MapGet("/api/corrections", async (ManageCorrections rules, IDeviceStore devices, CancellationToken token) =>
             Results.Ok(new { devices.Persistent, items = await rules.RefreshAsync(token) }));
         panel.MapPost("/api/corrections", (CorrectionInput input, ManageCorrections rules, CancellationToken token) =>
@@ -89,6 +98,13 @@ public static class DashboardEndpoints
             Save(service, id, input, token));
         panel.MapDelete("/api/devices/{id:int}", async (int id, IDeviceStore devices, CancellationToken token) =>
             await devices.DeleteAsync(id, token) ? Results.NoContent() : Results.NotFound());
+    }
+
+    private static async Task<IResult> ChangeCity(ManageCorrections rules, Func<Task<bool>> write, CancellationToken ct)
+    {
+        try { return await rules.Change(write, ct) ? Results.NoContent() : Results.NotFound(); }
+        catch (ArgumentException error) { return Results.Problem(error.Message, statusCode: 400); }
+        catch (CoverageConflict error) { return Results.Problem(error.Message, statusCode: 409); }
     }
 
     private static async Task<IResult> SaveCorrection(ManageCorrections rules, int id, CorrectionInput input, CancellationToken token)

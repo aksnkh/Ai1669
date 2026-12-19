@@ -214,12 +214,48 @@ def run():
                 {"Content-Type":"application/json","X-Dashboard":"1"}, method="PUT")
             with urllib.request.urlopen(req) as response:
                 assert json.load(response)["enabled"] == value
+        def dashboard(path, method="GET", data=None, expected=204):
+            req = urllib.request.Request(url + "/dashboard/api/" + path,
+                None if data is None else json.dumps(data).encode(),
+                {"Content-Type": "application/json", "X-Dashboard": "1"}, method=method)
+            try:
+                with urllib.request.urlopen(req) as res:
+                    if method == "GET":
+                        return json.load(res)
+                    assert res.status == expected
+            except urllib.error.HTTPError as error:
+                assert error.code == expected, (error.code, error.read())
+
+        def city(name, active, ids):
+            return dict(cityName=name, isActive=active, deviceIds=ids)
+
+        def assignments():
+            return {c["cityName"]: c["deviceIds"] for c in dashboard("city-coverage")["items"]}
+
+        assert assignments() == {"بندرعباس": [], "تهران": [], "شیراز": []}
+        for name in ("یخچال", "لباسشویی"):
+            dashboard("devices", "POST", dict(name=name, active=True))
+        dashboard("cities", "POST", city("کرج", True, [1, 2]))
+        dashboard("cities", "POST", city("كرج", True, []), 409)
+        dashboard("cities", "POST", city("بندر عباس", True, []), 409)
+        dashboard("cities/2", "PUT", city("تهران", False, [1]))
+        dashboard("cities/4", "PUT", city("کرج", True, [999]), 400)
+        assert assignments()["کرج"] == [1, 2] and assignments()["تهران"] == [1]
+        dashboard("cities/4", "PUT", city("رشت", True, [2]))
+        assert assignments()["رشت"] == [2] and assignments()["تهران"] == [1]
+        dashboard("devices/2", "DELETE")
+        assert assignments()["رشت"] == []
+        dashboard("cities/4", "DELETE")
+        assert "رشت" not in assignments() and len(dashboard("devices")["items"]) == 1
         call(1)
+        assert dashboard("live")[0]["status"] == "Inactive"
+        dashboard("cities/2", "PUT", city("تهران", True, [1]))
         req = urllib.request.Request(url+"/dashboard/api/corrections",
             json.dumps(dict(heard="گیراد", cityId=3, inSentences=False)).encode(),
             {"Content-Type":"application/json","X-Dashboard":"1"}, method="POST")
         with urllib.request.urlopen(req) as res:
             assert res.status == 204
+        dashboard("cities/3", "DELETE", expected=409)
         toggle(True)
         assert generated == intros
         with urllib.request.urlopen(url+"/dashboard/api/intros/0") as response:
@@ -246,7 +282,7 @@ def run():
         with urllib.request.urlopen(url+"/dashboard/api/live") as response:
             rows = json.load(response)
         assert [x["status"] for x in reversed(rows)] == [
-            "Active", "MultipleCities", "Inactive", "NoSpeech", "NoSpeech", "NoSpeech"]
+            "Inactive", "MultipleCities", "Inactive", "NoSpeech", "NoSpeech", "NoSpeech"]
         assert rows[2]["firstAudio"] is None
         assert rows[3]["transcript"] == "گیراد" and rows[3]["correction"] == rows[3]["city"] == "شیراز"
         assert [x["intro"] for x in rows if x["intro"]] == [rows[4]["intro"]]

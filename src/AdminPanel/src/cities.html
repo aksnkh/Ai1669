@@ -1,0 +1,146 @@
+<h1>شهرهای تحت پوشش</h1>
+@if (error()) {
+  <p role="alert">
+    {{ error() }}
+    @if (!data()) {
+      <button (click)="load()">تلاش دوباره</button>
+    }
+  </p>
+}
+@if (note()) {
+  <p role="status">{{ note() }}</p>
+}
+@if (data(); as info) {
+  @if (draft(); as city) {
+    <article>
+      <div class="line">
+        <h2>
+          {{ city.cityId ? "ویرایش شهر و پوشش دستگاه‌ها" : "افزودن شهر" }}
+        </h2>
+        <small>{{ info.persistent ? "SQL Server" : "آزمایشی" }}</small>
+      </div>
+      <form (ngSubmit)="save(city)">
+        <fieldset [disabled]="busy()">
+          <label
+            >نام شهر<input
+              required
+              name="cityName"
+              maxlength="60"
+              [(ngModel)]="city.cityName"
+          /></label>
+          <label
+            ><input
+              type="checkbox"
+              name="active"
+              [(ngModel)]="city.isActive"
+            />پوشش شهر فعال است</label
+          >
+          @if (!city.isActive) {
+            <small
+              >تا فعال شدن شهر، هیچ دستگاهی در این شهر تحت پوشش نیست. انتخاب‌ها
+              حفظ می‌شوند.</small
+            >
+          }
+          <div class="line">
+            <h3>دستگاه‌های تحت پوشش</h3>
+            <span class="pill">{{ fa(city.deviceIds.length) }} انتخاب</span
+            ><a routerLink="/devices">مدیریت دستگاه‌ها</a>
+          </div>
+          @if (info.devices.length) {
+            <input
+              type="search"
+              aria-label="جستجوی دستگاه"
+              placeholder="جستجوی دستگاه"
+              name="search"
+              [(ngModel)]="search"
+            />
+            <div class="grid">
+              @for (d of info.devices; track d.id) {
+                @if (matches(d.name, search)) {
+                  <label [class.chosen]="city.deviceIds.includes(d.id)"
+                    ><input
+                      type="checkbox"
+                      #box
+                      [checked]="city.deviceIds.includes(d.id)"
+                      (change)="toggle(city, d.id, box.checked)"
+                    />{{ d.name }}
+                    @if (!d.active) {
+                      <small> · غیرفعال</small>
+                    }
+                  </label>
+                }
+              }
+            </div>
+            <small
+              >دستگاه غیرفعال تا زمان فعال‌سازی در فهرست دستگاه‌ها، تحت پوشش
+              قرار نمی‌گیرد.</small
+            >
+          } @else {
+            <p>
+              هنوز دستگاهی ثبت نشده است. می‌توانید شهر را ذخیره و بعداً دستگاه
+              اضافه کنید.
+            </p>
+          }
+          <div class="line">
+            <button class="primary" [disabled]="!city.cityName.trim()">
+              ذخیره شهر
+            </button>
+            <button type="button" (click)="draft.set(null); error.set('')">
+              انصراف
+            </button>
+          </div>
+        </fieldset>
+      </form>
+    </article>
+  }
+  <article>
+    <div class="line">
+      <h2>فهرست شهرها · {{ fa(info.items.length) }}</h2>
+      @if (!draft()) {
+        <button class="primary" [disabled]="busy()" (click)="edit()">
+          افزودن شهر
+        </button>
+      }
+    </div>
+    <p>
+      {{
+        info.persistent
+          ? "ذخیره در SQL Server"
+          : "حافظه آزمایشی · با توقف برنامه پاک می‌شود"
+      }}
+    </p>
+    <input
+      type="search"
+      placeholder="جستجوی شهر"
+      aria-label="جستجوی شهر"
+      [(ngModel)]="filter"
+    />
+    @for (c of info.items; track c.cityId) {
+      @if (matches(c.cityName, filter)) {
+        <div class="row">
+          <div class="summary">
+            <b>{{ c.cityName }}</b
+            ><small>{{ covered(c, info.devices) }}</small>
+          </div>
+          <span class="pill" [class.bad]="!c.isActive">{{
+            c.isActive ? "فعال" : "غیرفعال"
+          }}</span>
+          <button [disabled]="busy() || !!draft()" (click)="edit(c)">
+            ویرایش و انتخاب دستگاه
+          </button>
+          <button
+            class="danger"
+            [disabled]="busy() || !!draft()"
+            (click)="save(c, true)"
+          >
+            حذف
+          </button>
+        </div>
+      }
+    } @empty {
+      <p>هنوز شهری ثبت نشده است.</p>
+    }
+  </article>
+} @else if (busy()) {
+  <p>در حال دریافت اطلاعات…</p>
+}

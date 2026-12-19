@@ -18,6 +18,19 @@ test.beforeEach(async ({ page }) => {
             },
           ],
         });
+      case "city-coverage":
+        return route.fulfill({
+          json: {
+            persistent: true,
+            items: [
+              { cityId: 3, cityName: "شیراز", isActive: false, deviceIds: [1] },
+            ],
+            devices: [
+              { id: 1, name: "یخچال", active: true },
+              { id: 2, name: "تلویزیون", active: true },
+            ],
+          },
+        });
       case "cities":
         return route.fulfill({
           json: [{ cityName: "شیراز", cityId: 3, isActive: false }],
@@ -102,6 +115,26 @@ test("preview independently and save per-call voice settings", async ({
     voice: "onyx",
     speed: 1.17,
     randomPerCall: true,
+  });
+  await expect(page.getByRole("status")).toContainText("ذخیره شد");
+});
+test("edit city and replace only its selected devices", async ({ page }) => {
+  await page.route("**/dashboard/api/cities/3", (route) =>
+    route.fulfill({ status: 204 }),
+  );
+  await page.goto("/#/cities");
+  await page.getByText("ویرایش و انتخاب دستگاه").click();
+  await page.getByLabel("پوشش شهر فعال است").check();
+  await page.getByLabel("یخچال").uncheck();
+  await page.getByLabel("تلویزیون").check();
+  const sent = page.waitForRequest((r) => r.method() === "PUT");
+  await page.getByText("ذخیره شهر").click();
+  const req = await sent;
+  expect(req.url()).toContain("/cities/3");
+  expect(req.postDataJSON()).toEqual({
+    cityName: "شیراز",
+    isActive: true,
+    deviceIds: [2],
   });
   await expect(page.getByRole("status")).toContainText("ذخیره شد");
 });

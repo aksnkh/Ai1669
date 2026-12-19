@@ -41,20 +41,23 @@ public sealed class ManageCorrections(ICorrectionStore store, ICityRepository ci
         var key = PersianCityMatcher.Normalize(heard);
         if (key.Length > 120 || !key.Any(char.IsLetter) || key.Any(char.IsDigit))
             throw new ArgumentException("فقط عبارت شنیده‌شده را بدون عدد وارد کنید.");
-        var known = await cities.GetCitiesAsync(token);
-        if (!known.Any(c => c.CityId == cityId))
-            throw new ArgumentException("شهر مقصد را انتخاب کنید.");
-        if (matcher.Find(key, known).Count > 0)
-            throw new ArgumentException("عبارت شامل نام شهر ثبت‌شده است و قابل جایگزینی نیست.");
-        if (inSentences && key.Split(' ').Length > 3)
-            throw new ArgumentException("برای تطبیق در جمله فقط نام شنیده‌شده را وارد کنید.");
-        return await Change(() => store.SaveAsync(new(id, key, cityId, inSentences), token), token);
+        return await Change(async () =>
+        {
+            var known = await cities.GetCitiesAsync(token);
+            if (!known.Any(c => c.CityId == cityId))
+                throw new ArgumentException("شهر مقصد را انتخاب کنید.");
+            if (matcher.Find(key, known).Count > 0)
+                throw new ArgumentException("عبارت شامل نام شهر ثبت‌شده است و قابل جایگزینی نیست.");
+            if (inSentences && key.Split(' ').Length > 3)
+                throw new ArgumentException("برای تطبیق در جمله فقط نام شنیده‌شده را وارد کنید.");
+            return await store.SaveAsync(new(id, key, cityId, inSentences), token);
+        }, token);
     }
 
     public Task<bool> DeleteAsync(int id, CancellationToken token) =>
         Change(() => store.DeleteAsync(id, token), token);
 
-    private async Task<bool> Change(Func<Task<bool>> write, CancellationToken token)
+    internal async Task<bool> Change(Func<Task<bool>> write, CancellationToken token)
     {
         await writes.WaitAsync(token);
         try

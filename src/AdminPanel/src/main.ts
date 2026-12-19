@@ -24,6 +24,7 @@ import {
 import { Speakers } from "./speakers";
 import { Live } from "./api";
 import { Monitor } from "./monitor";
+import { Cities } from "./cities";
 import { Catalog } from "./catalog";
 import { Studio } from "./studio";
 const groups = [
@@ -46,7 +47,7 @@ const groups = [
         path: "cities",
         title: "شهرهای تحت پوشش",
         icon: MapPin,
-        component: Catalog,
+        component: Cities,
       },
       { path: "devices", title: "دستگاه‌ها", icon: Wrench, component: Catalog },
     ],
