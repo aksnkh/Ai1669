@@ -19,6 +19,7 @@ export class Monitor {
     Inactive: "خارج از پوشش",
     NoSpeech: "بدون گفتار",
     MultipleCities: "چند شهر",
+    ConfirmDevice: "نیاز به تأیید دستگاه",
     AwaitingDevice: "در انتظار نام دستگاه",
     UnknownDevice: "دستگاه نامشخص",
     MultipleDevices: "چند دستگاه",

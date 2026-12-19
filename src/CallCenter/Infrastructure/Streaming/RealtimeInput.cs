@@ -8,7 +8,7 @@ namespace CallCenter.Infrastructure.Streaming;
 internal sealed class RealtimeInput(OpenAiOptions options, Uri endpoint)
 {
     public async Task<string> ListenAsync(ChannelReader<byte[]> input, Action<string> partial,
-        Action stopped, CancellationToken token, bool deviceTurn, string deviceHints)
+        Action stopped, CancellationToken token, bool deviceTurn, string deviceHints, bool confirming)
     {
         using var ws = new ClientWebSocket();
         ws.Options.SetRequestHeader("Authorization", "Bearer " + options.ApiKey.Trim());
@@ -29,7 +29,9 @@ internal sealed class RealtimeInput(OpenAiOptions options, Uri endpoint)
                         transcription = new
                         {
                             model = options.TranscriptionModel, language = "fa",
-                            prompt = deviceTurn
+                            prompt = confirming
+                                ? "پاسخ تلفنی فارسی به پرسش تأیید نام دستگاه است. ممکن است بله، خیر، آره، نه یا نام دستگاه دیگری باشد. عین گفتار را بنویس."
+                                : deviceTurn
                                 ? "پاسخ تلفنی فارسی به پرسش «دستگاه شما چیه؟» ممکن است تنها یک کلمه یا نام چندبخشی یک وسیله باشد. فقط گفتار واقعی را بنویس. نام را حدس نزن. واژگان مرتبط: " + deviceHints
                                 : "پاسخ تلفنی فارسی به پرسش «از کدوم شهر تماس می‌گیرین؟» ممکن است فقط نام یک شهر ایران باشد. فقط آنچه را شنیده می‌شود بنویس و نام شهر را حدس نزن."
                         },

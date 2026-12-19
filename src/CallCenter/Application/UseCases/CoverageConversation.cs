@@ -17,10 +17,14 @@ public sealed class CoverageConversation(CheckVoiceCoverage coverage, ManageCorr
     public ServiceCity? City { get; private set; }
     public string DeviceHints { get; private set; } = "";
     private int attempts;
+    private DeviceCoverage? pending;
+    public bool Confirming => pending != null;
 
     public async Task<TurnReply> RespondAsync(string transcript, CancellationToken token)
     {
-        attempts++;
+        var candidate = pending;
+        pending = null;
+        if (candidate == null) attempts++;
         var text = transcript.Trim();
         if (text.Length == 0)
             return Retry("NoSpeech", City == null
@@ -32,9 +36,23 @@ public sealed class CoverageConversation(CheckVoiceCoverage coverage, ManageCorr
             {
                 var devices = await store.DevicesForCityAsync(selected.CityId, token);
                 if (devices.Length == 0) return Unavailable();
+                if (candidate != null)
+                {
+                    var answer = PersianCityMatcher.Normalize(text);
+                    if (answer is "بله" or "آره" or "اره" or "درسته" or "بله درسته" or "همونه" or "آره همونه")
+                    {
+                        var confirmed = devices.FirstOrDefault(d => d.Id == candidate.Id && d.Name == candidate.Name);
+                        if (confirmed == null) return Unavailable();
+                        return Result(selected, confirmed, null);
+                    }
+                    if (answer is "نه" or "خیر" or "اشتباهه" or "نه اشتباهه")
+                        return Retry("UnknownDevice", "ببخشید، لطفاً اسم کامل دستگاه رو بگید.");
+                    if (answer.Split(' ').Any(word => word is "نه" or "خیر" or "نیست" or "اشتباهه"))
+                        return Retry("UnknownDevice", "لطفاً اسم کامل دستگاه رو بگید.");
+                }
                 var matches = PersianDeviceMatcher.Find(text, devices);
                 DeviceCoverage? corrected = null;
-                if (matches.Length == 0)
+                if (matches.Length == 0 && candidate == null)
                 {
                     try { corrected = await deviceRules.MatchAsync(text, devices, token); }
                     catch (DbException ex) when (!token.IsCancellationRequested)
@@ -42,15 +60,18 @@ public sealed class CoverageConversation(CheckVoiceCoverage coverage, ManageCorr
                         logger.LogWarning("Device corrections unavailable ({Type}). Check script 04.", ex.GetType().Name);
                     }
                 }
+                if (matches.Length == 0 && corrected == null && candidate == null &&
+                    PersianDeviceMatcher.Suggest(text, devices) is { } suggestion)
+                {
+                    pending = suggestion;
+                    return new("ConfirmDevice", $"منظورتون {suggestion.Name} هست؟ لطفاً بله یا خیر بگید.",
+                        selected.CityName, false);
+                }
                 if (matches.Length == 0 && corrected == null)
                     return Retry("UnknownDevice", "اسم دستگاه رو متوجه نشدم. می‌شه فقط اسم دستگاه رو بگید؟");
                 if (matches.Length > 1)
                     return Retry("MultipleDevices", "چند تا دستگاه شنیدم. لطفاً فقط اسم یک دستگاه رو بگید.");
-                var device = corrected ?? matches[0];
-                var message = device.Covered
-                    ? $"بله، برای {device.Name} توی {selected.CityName} خدمات داریم."
-                    : $"متأسفانه برای {device.Name} توی {selected.CityName} خدمات نداریم.";
-                return new(device.Covered ? "Active" : "Inactive", message, selected.CityName, true, device.Name, corrected?.Name);
+                return Result(selected, corrected ?? matches[0], corrected?.Name);
             }
 
             var correction = corrections.Match(text);
@@ -63,7 +84,7 @@ public sealed class CoverageConversation(CheckVoiceCoverage coverage, ManageCorr
             if (City == null) return Unavailable();
             var catalog = await store.DevicesForCityAsync(City.CityId, token);
             if (catalog.Length == 0) return Unavailable();
-            DeviceHints = string.Join("، ", catalog.Select(d => d.Name).Distinct().Take(40));
+            DeviceHints = string.Join("، ", PersianDeviceMatcher.Vocabulary(catalog).Take(40));
             if (DeviceHints.Length > 600) DeviceHints = DeviceHints[..600];
             attempts = 0;
             return new("AwaitingDevice", "بفرمایید، دستگاه شما چیه؟", name, false, Correction: correction?.CityName);
@@ -73,6 +94,14 @@ public sealed class CoverageConversation(CheckVoiceCoverage coverage, ManageCorr
             logger.LogWarning("620 coverage lookup failed: {Type}", ex.GetType().Name);
             return Unavailable();
         }
+    }
+
+    private static TurnReply Result(ServiceCity city, DeviceCoverage device, string? correction)
+    {
+        var message = device.Covered
+            ? $"بله، برای {device.Name} توی {city.CityName} خدمات داریم."
+            : $"متأسفانه برای {device.Name} توی {city.CityName} خدمات نداریم.";
+        return new(device.Covered ? "Active" : "Inactive", message, city.CityName, true, device.Name, correction);
     }
 
     private TurnReply Unavailable() => new("CoverageUnavailable",

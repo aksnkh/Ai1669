@@ -180,12 +180,12 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Cover
             await Play(audio, () => { }, _ => { }, token);
             await Beep(token);
         }
-        for (int turn = 1; turn <= 6; turn++)
+        for (int turn = 1; turn <= 9; turn++)
         {
             var clock = Stopwatch.StartNew();
             bool deviceTurn = conversation.City != null;
             var row = new VoiceRequest(Guid.NewGuid(), DateTimeOffset.UtcNow, "۶۲۰",
-                deviceTurn ? "در انتظار نام دستگاه" : "در انتظار گفتار",
+                conversation.Confirming ? "در انتظار تأیید دستگاه" : deviceTurn ? "در انتظار نام دستگاه" : "در انتظار گفتار",
                 City: conversation.City?.CityName, DeviceTurn: deviceTurn);
             history.Publish(row);
             using var introLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -210,7 +210,7 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Cover
                     {
                         row = row with { Stage = "رونویسی زنده", Transcript = partial };
                         history.Publish(row);
-                    }, () => stoppedAt = clock.ElapsedMilliseconds, token, deviceTurn, conversation.DeviceHints);
+                    }, () => stoppedAt = clock.ElapsedMilliseconds, token, deviceTurn, conversation.DeviceHints, conversation.Confirming);
                 }
                 finally { lock (inputLock) listening = null; }
 

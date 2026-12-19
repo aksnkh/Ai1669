@@ -29,6 +29,18 @@ if (PersianDeviceMatcher.Find("کولر و یخچال", catalog).Length != 2)
     throw new InvalidOperationException("Expected two devices.");
 if (PersianDeviceMatcher.Find("لباس شوییمون", [new("ماشین لباسشویی", true)]).Length != 1)
     throw new InvalidOperationException("Short appliance name was lost.");
+DeviceCoverage[] appliances = [new("ماشین ظرفشویی", true, 1), new("ماشین لباسشویی", false, 2)];
+foreach (string phrase in new[] { "ذرشوی", "زرفشویی", "ظرف شوی", "ذرشوی دارم" })
+    if (PersianDeviceMatcher.Suggest(phrase, appliances)?.Id != 1)
+        throw new InvalidOperationException($"Missing dishwasher suggestion for {phrase}");
+foreach (string phrase in new[] { "ضروری دارم", "شویی", "نه", "ظرفشویی و لباسشویی" })
+    if (PersianDeviceMatcher.Suggest(phrase, appliances) != null)
+        throw new InvalidOperationException($"Unsafe device suggestion for {phrase}");
+if (PersianDeviceMatcher.Suggest("ذرشوی", [.. appliances, new("ظرفشویی", false, 3)]) != null)
+    throw new InvalidOperationException("Ambiguous suggestions must be ignored.");
+if (PersianDeviceMatcher.Find("ظرف شویی", appliances).Single().Id != 1 ||
+    !PersianDeviceMatcher.Vocabulary(appliances).Contains("ظرفشویی"))
+    throw new InvalidOperationException("Missing short dishwasher name.");
 Console.WriteLine("Device matching checks passed.");
 
 var matcher = new PersianCityMatcher();

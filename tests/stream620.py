@@ -26,7 +26,9 @@ script = [
     ("شهر", "بندر عباس"), ("دستگاه", "یخچال"),
     ("شهر", "تهران"), ("دستگاه", ""), ("دستگاه", "چی"), ("دستگاه", "گیراد"),
     ("شهر", "تهران"), ("دستگاه", "ماشین لباس شویی"),
-    ("شهر", "تهران"), ("دستگاه", "یخ جال خراب شده")
+    ("شهر", "تهران"), ("دستگاه", "یخ جال خراب شده"),
+    ("شهر", "تهران"), ("دستگاه", "ضروری دارم"), ("دستگاه", "ذرشوی"), ("تأیید", "بله"),
+    ("شهر", "تهران"), ("دستگاه", "زرفشویی"), ("تأیید", "نه ظرفشویی نیست"), ("دستگاه", "یخچال")
 ]
 first_packet = threading.Event()
 ready = threading.Event()
@@ -48,7 +50,7 @@ def realtime(ws):
     device = "دستگاه" in audio["transcription"]["prompt"]
     assert audio["turn_detection"]["prefix_padding_ms"] == (1000 if device else 800)
     assert audio["turn_detection"]["silence_duration_ms"] == (1100 if device else 700)
-    if device:
+    if device and "تأیید" not in audio["transcription"]["prompt"]:
         assert "یخچال" in audio["transcription"]["prompt"] and "لباسشویی" in audio["transcription"]["prompt"]
     ws.send('{"type":"session.updated"}')
     if len(transcripts) == len(script):
@@ -354,6 +356,17 @@ def run():
         assert result["correction"]==result["device"]=="یخچال" and result["status"]=="Active"
         dashboard("device-corrections/1", "DELETE")
         assert not dashboard("device-corrections")["items"]
+        dashboard("devices", "POST", dict(name="ماشین ظرفشویی", active=True))
+        dashboard("cities/2", "PUT", city("تهران", True, [1,3,4]))
+        call(4, tones=30)
+        rows = dashboard("live")[:4]
+        assert [x["status"] for x in reversed(rows)] == ["AwaitingDevice","UnknownDevice","ConfirmDevice","Active"]
+        assert rows[1]["transcript"]=="ذرشوی" and "ماشین ظرفشویی" in rows[1]["reply"]
+        assert rows[0]["device"]=="ماشین ظرفشویی" and rows[0]["city"]=="تهران"
+        call(4, tones=30)
+        rows = dashboard("live")[:4]
+        assert rows[2]["status"]=="ConfirmDevice" and rows[1]["status"]=="UnknownDevice"
+        assert rows[0]["device"]=="یخچال"
         with socket.create_connection(("127.0.0.1", 19092), timeout=5) as line:
             line.sendall(b"\x01\x00\x10" + uuid.uuid4().bytes)
             assert ready.wait(4)
