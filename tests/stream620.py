@@ -34,7 +34,7 @@ script = [
 first_packet = threading.Event()
 ready = threading.Event()
 path_log = []
-intros = ["بله، اجازه بدین بررسی کنم...", "یه لحظه لطف می‌کنین...", "خب، خدمتتون عرض کنم که...", "میگما"]
+intros = ["بله، اجازه بدین بررسی کنم", "یه لحظه لطف می‌کنین"]
 generated = []
 transcripts = []
 received_device_pcm = []
@@ -382,7 +382,7 @@ def run():
         call(2, with_intro=True,welcome=True)
         assert all(x["voice"]=="onyx" and x["speed"]==1.09 for x in path_log[1:3])
         configure("nova",True)
-        assert len(generated)==16 and greetings_ready()
+        assert generated == intros * 4 and greetings_ready()
         call(3)
         assert len({x["voice"] for x in path_log[-3:]})==1
         assert len(transcripts) == 6 and len(path_log) == 6

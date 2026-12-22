@@ -10,10 +10,8 @@ public sealed class ReplyIntros(SpeakerSettings settings, IConfiguration config,
 {
     private static readonly string[] Phrases =
     [
-        "بله، اجازه بدین بررسی کنم...",
-        "یه لحظه لطف می‌کنین...",
-        "خب، خدمتتون عرض کنم که...",
-        "میگما"
+        "بله، اجازه بدین بررسی کنم",
+        "یه لحظه لطف می‌کنین"
     ];
 
     private readonly string folder = config["Streaming620:IntroDirectory"] ?? Path.Combine(

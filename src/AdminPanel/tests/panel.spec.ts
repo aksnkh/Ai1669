@@ -63,7 +63,7 @@ test.beforeEach(async ({ page }) => {
         return route.fulfill({
           json: {
             enabled: route.request().method() === "PUT",
-            items: [{ index: 0, text: "میگما", ready: false }],
+            items: [{ index: 0, text: "یه لحظه لطف می‌کنین", ready: false }],
           },
         });
       default:
