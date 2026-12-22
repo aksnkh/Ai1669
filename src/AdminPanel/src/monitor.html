@@ -37,10 +37,32 @@
     }
   </div>
   @if(stream){<small
-    >پایان گفتار تا اولین بسته پاسخ · {{elapsed(e.firstAudio)}}
+    >اعلام پایان گفتار تا اولین بسته پاسخ · {{elapsed(e.firstAudio)}}
     @if(e.maxGapMs!=null){ | بیشترین فاصله بسته‌ها · {{fa(e.maxGapMs)}}
     میلی‌ثانیه}</small
   >}
+  @if(e.timing; as t){
+  <details>
+    <summary>جزئیات زمان‌بندی ۶۲۰ · {{t.reused?'اتصال قبلی':'اتصال جدید'}}</summary>
+    <div class="metrics">
+      <div><small>اتصال WebSocket</small><b>{{t.reused?'استفاده مجدد':elapsed(t.connectMs)}}</b></div>
+      @for(m of [
+        {name:'آماده‌سازی نشست',v:t.setupMs},
+        {name:e.status==='NoSpeech'?'انتظار برای صدا':'تا اعلام شروع گفتار',v:t.waitMs},
+        {name:'بین اعلان‌های گفتار',v:t.speechMs},
+        {name:'از شروع نوبت تا اعلام پایان',v:t.stopAtMs},
+        {name:'از اعلام پایان تا متن نهایی',v:t.finalMs},
+        {name:'درخواست تا اولین داده صوتی',v:t.pcmMs},
+        {name:'پر شدن بافر پخش',v:t.bufferMs},
+        {name:'مجموع تأخیر وقفه‌ها',v:t.gapTotalMs}
+      ];track m.name){
+        <div><small>{{m.name}}</small><b>{{elapsed(m.v)}}</b></div>
+      }
+      <div><small>وقفه‌های پخش</small><b>{{t.gaps==null?'—':fa(t.gaps)}}</b></div>
+    </div>
+    <small>زمان گفتار از اعلان‌های سرور محاسبه می‌شود و شامل سکوت انتهایی است. برای فاصله‌های بیش از ۶۰ میلی‌ثانیه، زمان اضافه بر ۲۰ میلی‌ثانیه جمع می‌شود.</small>
+  </details>
+  }
 </article>
 }@else{
 <article class="empty">

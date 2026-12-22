@@ -14,6 +14,7 @@ test.beforeEach(async ({ page }) => {
               stage: "تکمیل شد",
               transcript: "گیراد",
               total: 2000,
+              timing: { reused: true, finalMs: 1250, gaps: 0, gapTotalMs: 0 },
               status: "UnknownCity",
             },
           ],
@@ -236,4 +237,11 @@ test("noisy mode settings and one device sample on mobile", async ({
   await page.getByText("حذف نمونه ۶۲۰").click();
   await expect(page.getByText("گرفتن نمونه ۶۲۰")).toBeVisible();
   await expect(page.locator("app-input620 audio")).toHaveCount(0);
+});
+
+test("620 timing breakdown", async ({ page }) => {
+  await page.goto("/#/live");
+  await page.getByText("جزئیات زمان‌بندی", { exact: false }).click();
+  await expect(page.getByText("استفاده مجدد")).toBeVisible();
+  await expect(page.locator("details")).toContainText("۱٫۲۵");
 });

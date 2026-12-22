@@ -73,7 +73,21 @@ def parallel_turn(ws, audio):
 def realtime(ws):
     assert ws.request.path == "/v1/realtime?intent=transcription"
     assert ws.request.headers["Authorization"] == "Bearer mock"
-    config = json.loads(ws.recv(timeout=5))
+    with contextlib.suppress(ConnectionClosed):
+        for raw in ws:
+            config = json.loads(raw)
+            if config["type"] == "input_audio_buffer.append":
+                continue
+            if config["type"] == "input_audio_buffer.clear":
+                ws.send('{"type":"input_audio_buffer.cleared"}')
+                ws.send('{"type":"conversation.item.input_audio_transcription.completed","item_id":"old","transcript":"stale"}')
+                continue
+            realtime_turn(ws, config)
+            if not parallel.is_set() and len(transcripts) == 2:
+                return  # force reconnect between attempts on the second call
+
+
+def realtime_turn(ws, config):
     assert config["type"] == "session.update"
     audio = config["session"]["audio"]["input"]
     assert audio["format"]["rate"] == 24000 and audio["transcription"]["language"] == "fa"
@@ -366,6 +380,13 @@ def run():
         assert [x["status"] for x in reversed(rows)] == [
             "Inactive", "MultipleCities", "Inactive", "NoSpeech", "NoSpeech", "NoSpeech"]
         assert rows[2]["firstAudio"] is None
+        assert rows[5]["timing"]["connectMs"] is not None
+        assert rows[0]["timing"]["reused"] and not rows[3]["timing"]["reused"]
+        assert rows[0]["timing"]["connectMs"] is None
+        for key in ("waitMs", "speechMs", "stopAtMs", "finalMs", "pcmMs", "setupMs"):
+            assert rows[4]["timing"][key] >= 0
+        assert rows[4]["timing"]["bufferMs"] >= 90
+        assert rows[2]["timing"]["stopAtMs"] is None
         assert rows[3]["transcript"] == "گیراد" and rows[3]["correction"] == rows[3]["city"] == "شیراز"
         assert [x["intro"] for x in rows if x["intro"]] == [rows[4]["intro"]]
         assert rows[4]["intro"] in intros
@@ -487,6 +508,7 @@ def run():
         ]:
             turns = [r for r in rows if r["callId"] == call_id]
             assert len(turns) == 2
+            assert turns[0]["timing"]["reused"] and not turns[1]["timing"]["reused"]
             assert all(t["city"] == city and t["voice"] == voice for t in turns)
             assert turns[0]["device"] == device and turns[0]["status"] == status
             assert turns[1]["status"] == "AwaitingDevice"

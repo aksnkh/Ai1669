@@ -43,6 +43,19 @@ export interface Entry {
   tts: number | null;
   total: number | null;
   firstAudio: number | null;
+  timing?: {
+    reused: boolean;
+    connectMs: number | null;
+    setupMs: number | null;
+    waitMs: number | null;
+    speechMs: number | null;
+    stopAtMs: number | null;
+    finalMs: number | null;
+    pcmMs: number | null;
+    bufferMs: number | null;
+    gaps: number | null;
+    gapTotalMs: number | null;
+  } | null;
   maxGapMs: number | null;
 }
 export const fa = (n: number) => n.toLocaleString("fa-IR");

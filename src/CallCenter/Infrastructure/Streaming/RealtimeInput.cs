@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using CallCenter.Application.Services;
 using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -5,17 +7,18 @@ using CallCenter.Configuration;
 
 namespace CallCenter.Infrastructure.Streaming;
 
-internal sealed class RealtimeInput(OpenAiOptions options, Uri endpoint, InputProfile profile, InputSample sample)
+internal sealed class RealtimeInput(OpenAiOptions options, Uri endpoint, InputProfile profile, InputSample sample) : IDisposable
 {
+    private ClientWebSocket? socket;
+    public void Dispose() => socket?.Dispose();
+
     public async Task<string> ListenAsync(Guid turn, ChannelReader<byte[]> input, Action<string> partial,
-        Action stopped, CancellationToken token, bool deviceTurn, string deviceHints, bool confirming)
+        Stopwatch clock, Action<TurnTiming> report, CancellationToken token, bool deviceTurn, string deviceHints, bool confirming)
     {
-        using var ws = new ClientWebSocket();
-        ws.Options.SetRequestHeader("Authorization", "Bearer " + options.ApiKey.Trim());
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
-        limit.CancelAfter(TimeSpan.FromSeconds(10));
-        await ws.ConnectAsync(endpoint, limit.Token);
-        await Send(ws, new
+        var timing = new TurnTiming();
+        var begin = clock.ElapsedMilliseconds;
+        var update = new
         {
             type = "session.update",
             session = new
@@ -41,14 +44,52 @@ internal sealed class RealtimeInput(OpenAiOptions options, Uri endpoint, InputPr
                     }
                 }
             }
-        }, limit.Token);
+        };
 
-        while ((await Next(ws, limit.Token)).GetProperty("type").GetString() != "session.updated")
-            limit.Token.ThrowIfCancellationRequested();
+        async Task Configure(ClientWebSocket connection, bool reuse)
+        {
+            // The update acknowledgement is a barrier for pending events from the previous turn.
+            if (reuse) await Send(connection, new { type = "input_audio_buffer.clear" }, limit.Token);
+            await Send(connection, update, limit.Token);
+            while ((await Next(connection, limit.Token)).GetProperty("type").GetString() != "session.updated")
+                limit.Token.ThrowIfCancellationRequested();
+        }
 
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        if (socket?.State == WebSocketState.Open)
+        {
+            try
+            {
+                await Configure(socket, true);
+                timing = timing with { Reused = true };
+            }
+            catch (Exception ex) when (!limit.IsCancellationRequested && ex is WebSocketException or IOException or InvalidDataException)
+            {
+                // Safe to reconnect here: no audio from this turn has been consumed.
+                socket.Dispose();
+                socket = null;
+            }
+        }
+        if (!timing.Reused)
+        {
+            socket?.Dispose();
+            socket = new ClientWebSocket();
+            socket.Options.SetRequestHeader("Authorization", "Bearer " + options.ApiKey.Trim());
+            var connecting = clock.ElapsedMilliseconds;
+            await socket.ConnectAsync(endpoint, limit.Token);
+            timing = timing with { ConnectMs = clock.ElapsedMilliseconds - connecting };
+            report(timing);
+            await Configure(socket, false);
+        }
+        var ws = socket!;
+        var ready = clock.ElapsedMilliseconds;
+        timing = timing with { SetupMs = ready - begin - (timing.ConnectMs ?? 0) };
+        report(timing);
         limit.CancelAfter(TimeSpan.FromSeconds(deviceTurn ? 10 : 7));
         Guid? recording = sample.Begin(turn, deviceTurn) ? turn : null;
-        var sending = Upload(ws, input, limit, recording);
+        using var upload = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+        var sending = Upload(ws, input, limit, upload.Token, recording);
+        long onset = 0;
         var started = false;
         string? item = null;
         var text = "";
@@ -63,12 +104,17 @@ internal sealed class RealtimeInput(OpenAiOptions options, Uri endpoint, InputPr
                 {
                     case "input_audio_buffer.speech_started":
                         started = true;
+                        onset = clock.ElapsedMilliseconds;
+                        timing = timing with { WaitMs = onset - ready };
+                        report(timing);
                         item = id;
                         limit.CancelAfter(TimeSpan.FromSeconds(20));
                         partial("");
                         break;
                     case "input_audio_buffer.speech_stopped":
-                        stopped();
+                        var stop = clock.ElapsedMilliseconds;
+                        timing = timing with { StopAtMs = stop, SpeechMs = started ? stop - onset : null };
+                        report(timing);
                         limit.CancelAfter(TimeSpan.FromSeconds(10));
                         break;
                     case "conversation.item.input_audio_transcription.delta":
@@ -76,37 +122,42 @@ internal sealed class RealtimeInput(OpenAiOptions options, Uri endpoint, InputPr
                         partial(text);
                         break;
                     case "conversation.item.input_audio_transcription.completed":
+                        report(timing with { FinalMs = clock.ElapsedMilliseconds - timing.StopAtMs });
                         return evt.GetProperty("transcript").GetString()?.Trim() ?? "";
                 }
             }
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested && !started && !sending.IsFaulted)
         {
+            report(timing with { WaitMs = clock.ElapsedMilliseconds - ready });
             return "";
         }
         finally
         {
-            limit.Cancel();
+            // Cancel the channel read, never interrupt a WebSocket send on normal completion.
+            upload.Cancel();
             try { await sending; }
-            catch (OperationCanceledException) when (limit.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (upload.IsCancellationRequested) { }
             finally { if (recording.HasValue) sample.Finish(turn); }
         }
     }
 
-    private async Task Upload(ClientWebSocket ws, ChannelReader<byte[]> input, CancellationTokenSource limit, Guid? recording)
+    private async Task Upload(ClientWebSocket ws, ChannelReader<byte[]> input, CancellationTokenSource limit, CancellationToken reading, Guid? recording)
     {
         var converter = new PhoneAudio();
         var filter = new TelephoneFilter(profile);
         try
         {
-            await foreach (var packet in input.ReadAllAsync(limit.Token))
+            await foreach (var packet in input.ReadAllAsync(reading))
             {
+                reading.ThrowIfCancellationRequested();
                 var pcm = converter.Upsample(filter.Process(packet));
                 var audio = Convert.ToBase64String(pcm);
                 await Send(ws, new { type = "input_audio_buffer.append", audio }, limit.Token);
                 if (recording is Guid id) sample.Append(id, packet, pcm);
             }
         }
+        catch (OperationCanceledException) when (reading.IsCancellationRequested) { }
         catch
         {
             limit.Cancel();
