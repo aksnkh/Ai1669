@@ -22,6 +22,17 @@ public sealed class CoverageConversation(CheckVoiceCoverage coverage, ManageCorr
 
     public async Task<TurnReply> RespondAsync(string transcript, CancellationToken token)
     {
+        var reply = await EvaluateAsync(transcript, token);
+        if (!reply.Finished) return reply;
+
+        var closing = reply is { Status: "Active", City: not null, Device: not null }
+            ? "برای ادامه شما رو به همکارم وصل می‌کنم."
+            : "خدا حافظ.";
+        return reply with { Message = $"{reply.Message} {closing}" };
+    }
+
+    private async Task<TurnReply> EvaluateAsync(string transcript, CancellationToken token)
+    {
         var candidate = pending;
         pending = null;
         if (candidate == null) attempts++;
@@ -111,7 +122,7 @@ public sealed class CoverageConversation(CheckVoiceCoverage coverage, ManageCorr
     {
         if (attempts < 3) return new(status, message, City?.CityName, false);
         var subject = City == null ? "شهر" : "دستگاه";
-        return new(status, $"متأسفم، نتونستم {subject} رو تشخیص بدم. لطفاً دوباره تماس بگیرید. خداحافظ.",
+        return new(status, $"متأسفم، نتونستم {subject} رو تشخیص بدم. لطفاً دوباره تماس بگیرید.",
             City?.CityName, true);
     }
 }

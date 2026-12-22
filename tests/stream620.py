@@ -34,6 +34,8 @@ script = [
 first_packet = threading.Event()
 ready = threading.Event()
 path_log = []
+handoff = "برای ادامه شما رو به همکارم وصل می‌کنم."
+goodbye = "خدا حافظ."
 intros = ["بله، اجازه بدین بررسی کنم", "یه لحظه لطف می‌کنین"]
 generated = []
 transcripts = []
@@ -382,11 +384,14 @@ def run():
         call(2, with_intro=True,welcome=True)
         assert all(x["voice"]=="onyx" and x["speed"]==1.09 for x in path_log[1:3])
         configure("nova",True)
+        assert path_log[0]["input"].endswith(goodbye)
+        assert all(closing not in path_log[1]["input"] for closing in (handoff, goodbye))
+        assert path_log[2]["input"].endswith(goodbye)
         assert generated == intros * 4 and greetings_ready()
         call(3)
         assert len({x["voice"] for x in path_log[-3:]})==1
         assert len(transcripts) == 6 and len(path_log) == 6
-        assert "خداحافظ" in path_log[-1]["input"]
+        assert path_log[-1]["input"].endswith(goodbye)
         with urllib.request.urlopen(url+"/dashboard/api/live") as response:
             rows = json.load(response)
         assert [x["status"] for x in reversed(rows)] == [
@@ -460,7 +465,7 @@ def run():
         call(4, tones=30)
         result = dashboard("live")[0]
         assert result["status"] == "UnknownDevice" and not result["correction"]
-        assert "دستگاه" in result["reply"] and "خداحافظ" in result["reply"]
+        assert "دستگاه" in result["reply"] and result["reply"].endswith(goodbye)
         call(2, tones=10)
         result = dashboard("live")[0]
         assert result["device"] == "لباسشویی" and result["status"] == "Inactive"
@@ -485,6 +490,7 @@ def run():
         call(4, tones=30)
         rows = dashboard("live")[:4]
         assert rows[2]["status"]=="ConfirmDevice" and rows[1]["status"]=="UnknownDevice"
+        assert path_log[-1]["input"].endswith(handoff)
         assert rows[0]["device"]=="یخچال"
         with socket.create_connection(("127.0.0.1", 19092), timeout=5) as line:
             line.sendall(b"\x01\x00\x10" + uuid.uuid4().bytes)
@@ -524,6 +530,9 @@ def run():
             assert all(t["city"] == city and t["voice"] == voice for t in turns)
             assert turns[0]["device"] == device and turns[0]["status"] == status
             assert turns[1]["status"] == "AwaitingDevice"
+            assert all(closing not in turns[1]["reply"] for closing in (handoff, goodbye))
+            assert turns[0]["reply"].endswith(handoff if status == "Active" else goodbye)
+            assert sum(turns[0]["reply"].count(c) for c in (handoff, goodbye)) == 1
         dashboard("cities/2", "PUT", dict(cityName="تهران", isActive=True, deviceIds=[1]))
         dashboard("cities", "POST", dict(cityName="کرج", isActive=True, deviceIds=[1]))
         configure("onyx")
