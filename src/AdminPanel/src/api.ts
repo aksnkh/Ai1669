@@ -31,6 +31,7 @@ export interface Entry {
   transcript: string | null;
   city: string | null;
   callId?: string;
+  replyAudioId?: string | null;
   voice?: string;
   deviceTurn: boolean;
   device: string | null;

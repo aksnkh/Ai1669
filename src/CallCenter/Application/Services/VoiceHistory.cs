@@ -8,7 +8,8 @@ public sealed record VoiceRequest(Guid Id, DateTimeOffset Started, string Source
     string? Transcript = null, string? City = null, string? Status = null, string? Reply = null,
     long? Stt = null, long? Recognition = null, long? Tts = null, long? Total = null, long? FirstAudio = null,
     long? MaxGapMs = null, string? Intro = null, string? Correction = null,
-    bool DeviceTurn = false, string? Device = null, string? CallId = null, string? Voice = null, TurnTiming? Timing = null);
+    bool DeviceTurn = false, string? Device = null, string? CallId = null, string? Voice = null, TurnTiming? Timing = null,
+    string? ReplyAudioId = null);
 
 public sealed class VoiceHistory(bool enabled)
 {

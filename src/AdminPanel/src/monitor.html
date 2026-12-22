@@ -41,6 +41,20 @@
     @if(e.maxGapMs!=null){ | بیشترین فاصله بسته‌ها · {{fa(e.maxGapMs)}}
     میلی‌ثانیه}</small
   >}
+  @if(e.callId){
+  <details>
+    <summary>نوبت‌های همین تماس · <bdi>{{e.callId.slice(-8)}}</bdi></summary>
+    @for(turn of live.rows();track turn.id){
+      @if(turn.callId===e.callId){
+      <section>
+        <small>{{time(turn.started)}} · {{turn.deviceTurn?'دستگاه':'شهر'}} · {{turn.city||'—'}}</small>
+        <p>{{turn.transcript||'—'}} ← {{turn.reply||turn.stage}}</p>
+        @if(turn.replyAudioId){<small>اثر انگشت صدای پاسخ · <bdi>{{turn.replyAudioId}}</bdi></small>}
+      </section>
+      }
+    }
+  </details>
+  }
   @if(e.timing; as t){
   <details>
     <summary>جزئیات زمان‌بندی ۶۲۰ · {{t.reused?'اتصال قبلی':'اتصال جدید'}}</summary>

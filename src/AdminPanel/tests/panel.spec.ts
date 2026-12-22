@@ -245,3 +245,18 @@ test("620 timing breakdown", async ({ page }) => {
   await expect(page.getByText("استفاده مجدد")).toBeVisible();
   await expect(page.locator("details")).toContainText("۱٫۲۵");
 });
+
+test("separate concurrent turns even with matching short IDs", async ({ page }) => {
+  const turn = { source: "۶۲۰", stage: "تکمیل شد", started: new Date().toISOString() };
+  await page.route("**/dashboard/api/live", route => route.fulfill({json: [
+    {...turn, id:"a", callId:"A12345678", deviceTurn:true, transcript:"لباسشویی", replyAudioId:"ABCD"},
+    {...turn, id:"b", callId:"B12345678", transcript:"کرج"},
+    {...turn, id:"c", callId:"A12345678", transcript:"تهران"}
+  ]}));
+  await page.goto("/#/live");
+  await page.getByText("نوبت‌های همین تماس", {exact:false}).click();
+  const trace = page.locator("details").filter({hasText:"نوبت‌های همین تماس"});
+  await expect(trace).toContainText("تهران");
+  await expect(trace).toContainText("ABCD");
+  await expect(trace).not.toContainText("کرج");
+});

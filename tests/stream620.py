@@ -40,6 +40,7 @@ transcripts = []
 received_device_pcm = []
 
 
+same_device = threading.Event()
 parallel = threading.Event()
 first_ready = threading.Event()
 both_ready = threading.Event()
@@ -54,9 +55,9 @@ def parallel_turn(ws, audio):
     marker = struct.unpack_from("<h", pcm, 4)[0]
     assert marker in (601,602), marker
     if "دستگاه" in audio["transcription"]["prompt"]:
-        text = "یخچال" if marker == 601 else "لباسشویی"
+        text = "یخچال" if marker == 601 and not same_device.is_set() else "لباسشویی"
     else:
-        text = "تهران" if marker == 601 else "بندرعباس"
+        text = "تهران" if marker == 601 else ("کرج" if same_device.is_set() else "بندرعباس")
         if marker == 601:
             first_ready.set()
         else:
@@ -180,6 +181,16 @@ class Speech(http.server.BaseHTTPRequestHandler):
             return
         if parallel.is_set():
             level = {"onyx": 4000, "shimmer": 6000}[args["voice"]]
+            if same_device.is_set():
+                assert args["voice"] == "onyx"
+                # Encode the actual TTS text in PCM, independently of caller and voice.
+                if "دستگاه شما چیه" in args["input"]:
+                    level = 3000
+                else:
+                    assert "لباسشویی" in args["input"] and "نداریم" in args["input"]
+                    assert ("تهران" in args["input"]) != ("کرج" in args["input"])
+                    level = 4000 if "تهران" in args["input"] else 6000
+                pair.wait()
             self.wfile.write(struct.pack("<h", level) * 480 * 20)
             return
         block = struct.pack("<h", 4000) * 480
@@ -245,7 +256,8 @@ def call(turn_count, with_intro=False, welcome=False, tones=0, early=False, mark
                 continue
             if any(data):
                 if marker:
-                    assert abs(samples[-1] - {601:4000,602:6000}[marker]) < 10, (marker,samples[-1])
+                    expected = 3000 if same_device.is_set() and count < 20 else {601:4000,602:6000}[marker]
+                    assert abs(samples[-1] - expected) < 10, (marker,samples[-1])
                 now = time.monotonic()
                 if count % reply_frames == 0:
                     first_packet.set()
@@ -512,6 +524,22 @@ def run():
             assert all(t["city"] == city and t["voice"] == voice for t in turns)
             assert turns[0]["device"] == device and turns[0]["status"] == status
             assert turns[1]["status"] == "AwaitingDevice"
+        dashboard("cities/2", "PUT", dict(cityName="تهران", isActive=True, deviceIds=[1]))
+        dashboard("cities", "POST", dict(cityName="کرج", isActive=True, deviceIds=[1]))
+        configure("onyx")
+        same_device.set()
+        with ThreadPoolExecutor(2) as pool:
+            for order in ((601, 602), (602, 601)):
+                calls = {m: pool.submit(call, 2, tones=10, marker=m) for m in order}
+                ids = {m: task.result() for m, task in calls.items()}
+                rows = dashboard("live")[:4]
+                assert len({r["replyAudioId"] for r in rows if r["deviceTurn"] and r["replyAudioId"]}) == 2
+                assert len({r["replyAudioId"] for r in rows if not r["deviceTurn"]}) == 1
+                for marker, name in [(601, "تهران"), (602, "کرج")]:
+                    result, question = [r for r in rows if r["callId"] == ids[marker]]
+                    assert question["transcript"] == question["city"] == result["city"] == name
+                    assert result["device"] == "لباسشویی" and name in result["reply"]
+                    assert result["status"] == "Inactive"
         print("Parallel calls, capacity, streaming 620 and existing MP3 route passed")
 
 

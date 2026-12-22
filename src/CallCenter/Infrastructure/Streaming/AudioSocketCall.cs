@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Threading.Channels;
@@ -117,7 +118,8 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Cover
     }
 
     private async Task Play(Stream pcm, Action first, Action<long> finished, CancellationToken token,
-        Task? preceding = null, Action<long, long>? buffered = null, Action<int, long>? gaps = null)
+        Task? preceding = null, Action<long, long>? buffered = null, Action<int, long>? gaps = null,
+        IncrementalHash? sentAudio = null)
     {
         const int frameMs = 20;
         const int prebufferFrames = 800 / frameMs;
@@ -152,6 +154,7 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Cover
                 long pause = due - clock.ElapsedMilliseconds;
                 if (pause > 0) await Task.Delay((int)pause, token);
                 await Write(packet, token);
+                sentAudio?.AppendData(packet);
                 long now = clock.ElapsedMilliseconds;
                 if (due == 0) first();
                 else maxGap = Math.Max(maxGap, now - previous);
@@ -253,6 +256,8 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Cover
                 start = clock.ElapsedMilliseconds;
                 using var output = CancellationTokenSource.CreateLinkedTokenSource(token);
                 output.CancelAfter(TimeSpan.FromSeconds(30));
+                // Only fingerprint main reply frames successfully written to this call's socket.
+                using var sentAudio = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 var requested = Stopwatch.GetTimestamp();
                 await speech.StreamPcmAsync(reply.Message, (pcm, ct) => Play(pcm, () =>
                 {
@@ -270,7 +275,8 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Cover
                         history.Publish(row);
                     },
                     (count, duration) => row = row with { Timing = row.Timing! with {
-                        Gaps = count, GapTotalMs = duration } }), output.Token, speaker);
+                        Gaps = count, GapTotalMs = duration } }, sentAudio), output.Token, speaker);
+                row = row with { ReplyAudioId = Convert.ToHexString(sentAudio.GetHashAndReset().AsSpan(0, 8)) };
                 history.Publish(row with { Stage = "تکمیل شد", Total = clock.ElapsedMilliseconds });
                 if (reply.Finished) break;
             }
