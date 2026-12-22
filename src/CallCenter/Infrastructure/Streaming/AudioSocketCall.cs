@@ -26,7 +26,7 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Cover
         if (type != 1 || uuid.Length != 16) throw new InvalidDataException("Expected AudioSocket UUID");
         call.CancelAfter(TimeSpan.FromMinutes(3));
 
-        var dialogue = Converse(uuid[0] == 0x16 && uuid[1] == 0x69 && uuid[2] == 0x06 && uuid[3] == 0x20, call.Token);
+        var dialogue = Converse(Convert.ToHexString(uuid), uuid[0] == 0x16 && uuid[1] == 0x69 && uuid[2] == 0x06 && uuid[3] == 0x20, call.Token);
         var receive = Receive(call.Token);
         var keepAlive = KeepAlive(call.Token);
         await Task.WhenAny(receive, keepAlive, dialogue);
@@ -170,7 +170,7 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Cover
         await Play(tone, () => { }, _ => { }, token);
     }
 
-    private async Task Converse(bool welcome, CancellationToken token)
+    private async Task Converse(string callId, bool welcome, CancellationToken token)
     {
         var speaker = intros.StartCall();
         if (welcome)
@@ -186,7 +186,7 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Cover
             bool deviceTurn = conversation.City != null;
             var row = new VoiceRequest(Guid.NewGuid(), DateTimeOffset.UtcNow, "۶۲۰",
                 conversation.Confirming ? "در انتظار تأیید دستگاه" : deviceTurn ? "در انتظار نام دستگاه" : "در انتظار گفتار",
-                City: conversation.City?.CityName, DeviceTurn: deviceTurn);
+                City: conversation.City?.CityName, DeviceTurn: deviceTurn, CallId: callId, Voice: speaker.Voice);
             history.Publish(row);
             using var introLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
             Task intro = Task.CompletedTask;

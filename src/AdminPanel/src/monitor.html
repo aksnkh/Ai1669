@@ -5,6 +5,7 @@
     <h2>
       {{live.selected()===e.id?'جزئیات درخواست':'آخرین درخواست'}} · {{e.source}}
     </h2>
+    @if(e.callId){<small>تماس <bdi>{{e.callId.slice(-8)}}</bdi> · {{e.voice}}</small>}
     <small>{{time(e.started)}}</small
     ><span class="pill" [class.bad]="e.stage.startsWith('خطا')"
       >{{e.stage}}</span
@@ -71,7 +72,7 @@
   @for(r of live.rows().slice(0,history?20:5);track r.id){
   <div class="row">
     <button class="entry" (click)="view(r)">
-      <small>{{time(r.started)}} · {{r.source}}</small
+      <small>{{time(r.started)}} · {{r.source}} @if(r.callId){<br><bdi>{{r.callId.slice(-8)}}</bdi>}</small
       ><span>{{r.transcript||r.stage}}</span><b>{{r.city||'—'}}{{r.device?' · '+r.device:''}}</b
       ><small
         >{{r.stage.startsWith('خطا')?r.stage:labels[r.status||'']||r.stage}}</small

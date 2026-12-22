@@ -1,6 +1,7 @@
 """Run after dotnet build. Python 3.11+ and websockets >= 13. No external API."""
 import base64
 import contextlib
+from concurrent.futures import ThreadPoolExecutor
 import http.server
 import http.client
 from urllib.parse import urlparse
@@ -39,6 +40,36 @@ transcripts = []
 received_device_pcm = []
 
 
+parallel = threading.Event()
+first_ready = threading.Event()
+both_ready = threading.Event()
+release_pair = threading.Event()
+pair = threading.Barrier(2, timeout=5)
+
+
+def parallel_turn(ws, audio):
+    ws.send('{"type":"session.updated"}')
+    message = json.loads(ws.recv(timeout=5))
+    pcm = base64.b64decode(message["audio"])
+    marker = struct.unpack_from("<h", pcm, 4)[0]
+    assert marker in (601,602), marker
+    if "دستگاه" in audio["transcription"]["prompt"]:
+        text = "یخچال" if marker == 601 else "لباسشویی"
+    else:
+        text = "تهران" if marker == 601 else "بندرعباس"
+        if marker == 601:
+            first_ready.set()
+        else:
+            both_ready.set()
+        assert release_pair.wait(5)
+    # Both independent transcription sessions must overlap at each stage.
+    pair.wait()
+    for event in ("input_audio_buffer.speech_started", "input_audio_buffer.speech_stopped"):
+        ws.send(json.dumps(dict(type=event, item_id="test")))
+    ws.send(json.dumps(dict(type="conversation.item.input_audio_transcription.completed",
+                            item_id="test", transcript=text)))
+
+
 def realtime(ws):
     assert ws.request.path == "/v1/realtime?intent=transcription"
     assert ws.request.headers["Authorization"] == "Bearer mock"
@@ -46,6 +77,8 @@ def realtime(ws):
     assert config["type"] == "session.update"
     audio = config["session"]["audio"]["input"]
     assert audio["format"]["rate"] == 24000 and audio["transcription"]["language"] == "fa"
+    if parallel.is_set():
+        return parallel_turn(ws, audio)
     if len(transcripts) < len(script):
         assert script[len(transcripts)][0] in audio["transcription"]["prompt"]
     device = "دستگاه" in audio["transcription"]["prompt"]
@@ -131,6 +164,10 @@ class Speech(http.server.BaseHTTPRequestHandler):
             generated.append(args["input"])
             self.wfile.write(struct.pack("<h", -4000) * 480 * 12)
             return
+        if parallel.is_set():
+            level = {"onyx": 4000, "shimmer": 6000}[args["voice"]]
+            self.wfile.write(struct.pack("<h", level) * 480 * 20)
+            return
         block = struct.pack("<h", 4000) * 480
         self.wfile.write(block[:151])
         self.wfile.write(block[151:])
@@ -154,16 +191,18 @@ def exact(sock, count):
     return data
 
 
-def call(turn_count, with_intro=False, welcome=False, tones=0, early=False):
+def call(turn_count, with_intro=False, welcome=False, tones=0, early=False, marker=0):
     with socket.create_connection(("127.0.0.1", 19092), timeout=6) as line:
         line.sendall(b"\x01\x00")
-        line.sendall(b"\x10" + (bytes.fromhex("16690620")+uuid.uuid4().bytes[4:] if welcome else uuid.uuid4().bytes) + b"\x10\x01\x40" + bytes(320))
+        call_id = bytes.fromhex("16690620")+uuid.uuid4().bytes[4:] if welcome else uuid.uuid4().bytes
+        packet = b"\x10\x01\x40" + struct.pack("<h", marker) * 160
+        line.sendall(b"\x10" + call_id + packet)
         done = threading.Event()
 
         def feed():
             while not done.wait(.02):
                 try:
-                    line.sendall(b"\x10\x01\x40" + bytes(320))
+                    line.sendall(packet)
                 except OSError:
                     break
 
@@ -190,6 +229,8 @@ def call(turn_count, with_intro=False, welcome=False, tones=0, early=False):
                 lead_frames += 1
                 continue
             if any(data):
+                if marker:
+                    assert abs(samples[-1] - {601:4000,602:6000}[marker]) < 10, (marker,samples[-1])
                 now = time.monotonic()
                 if count % 20 == 0:
                     first_packet.set()
@@ -206,6 +247,7 @@ def call(turn_count, with_intro=False, welcome=False, tones=0, early=False):
         print("Max playback gap (ms):", round(max(gaps) * 1000))
         assert max(gaps) < .09, max(gaps)
     time.sleep(.25)
+    return call_id.hex().upper()
 
 
 def run():
@@ -424,7 +466,30 @@ def run():
             {"Content-Type":"multipart/form-data; boundary=test"})
         with urllib.request.urlopen(req) as response:
             assert response.headers["X-Coverage-Status"] == "Active" and response.read() == b"ID3"
-        print("Streaming 620 and existing MP3 route passed")
+        configure("onyx")
+        parallel.set()
+        with ThreadPoolExecutor(2) as pool:
+            first = pool.submit(call, 2, tones=10, marker=601)
+            assert first_ready.wait(5)
+            configure("shimmer")
+            second = pool.submit(call, 2, tones=10, marker=602)
+            assert both_ready.wait(5)
+            with socket.create_connection(("127.0.0.1",19092),timeout=2) as third:
+                with contextlib.suppress(ConnectionResetError):
+                    assert third.recv(1) == b""
+            release_pair.set()
+            a, b = first.result(), second.result()
+        rows = dashboard("live")[:4]
+        for call_id, city, device, voice, status in [
+            (a, "تهران", "یخچال", "onyx", "Active"),
+            (b, "بندرعباس", "لباسشویی", "shimmer", "Inactive")
+        ]:
+            turns = [r for r in rows if r["callId"] == call_id]
+            assert len(turns) == 2
+            assert all(t["city"] == city and t["voice"] == voice for t in turns)
+            assert turns[0]["device"] == device and turns[0]["status"] == status
+            assert turns[1]["status"] == "AwaitingDevice"
+        print("Parallel calls, capacity, streaming 620 and existing MP3 route passed")
 
 
 if __name__ == "__main__":

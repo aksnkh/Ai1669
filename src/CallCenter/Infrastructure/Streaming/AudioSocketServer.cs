@@ -28,24 +28,27 @@ public sealed class AudioSocketServer(IServiceScopeFactory scopes, IConfiguratio
             }
             if (string.IsNullOrWhiteSpace(settings.Value.ApiKey)) throw new OpenAiConfigurationException();
             using var listener = new TcpListener(bind, options.GetValue("Port", 9092));
-            listener.Start(2);
-            log.LogInformation("620 AudioSocket listening on {Endpoint}", listener.LocalEndpoint);
-            Task active = Task.CompletedTask;
+            const int capacity = 2;
+            listener.Start(4);
+            log.LogInformation("620 AudioSocket listening on {Endpoint}, capacity {Capacity}", listener.LocalEndpoint, capacity);
+            // Only the accept loop mutates this list. Each task owns its socket and service scope.
+            var active = new List<Task>(capacity);
             try
             {
                 while (!stoppingToken.IsCancellationRequested)
                 {
                     var client = await listener.AcceptTcpClientAsync(stoppingToken);
+                    active.RemoveAll(task => task.IsCompleted);
                     if (client.Client.RemoteEndPoint is not IPEndPoint source || !peer.Equals(source.Address)
-                        || !active.IsCompleted)
+                        || active.Count >= capacity)
                     {
                         client.Dispose();
                         continue;
                     }
-                    active = Handle(client, endpoint, stoppingToken);
+                    active.Add(Handle(client, endpoint, stoppingToken));
                 }
             }
-            finally { await active; }
+            finally { await Task.WhenAll(active); }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
         catch (Exception ex) { log.LogError(ex, "620 unavailable. HTTP service remains independent."); }
