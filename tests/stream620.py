@@ -173,12 +173,12 @@ class Speech(http.server.BaseHTTPRequestHandler):
         self.wfile.write(block[151:])
         self.wfile.flush()
         time.sleep(.14)  # Only the first frame arrived in the initial burst
-        self.wfile.write(block * 9)
+        self.wfile.write(block * 39)
         self.wfile.flush()
         # Do not finish the HTTP response until we receive audio on the telephone.
         assert first_packet.wait(4)
         first_packet.clear()
-        time.sleep(.14)  # Simulated network stall during playback
+        time.sleep(.65)  # Simulated network stall during playback
         self.wfile.write(block * 9 + block[:480])
 
 
@@ -209,6 +209,7 @@ def call(turn_count, with_intro=False, welcome=False, tones=0, early=False, mark
         threading.Thread(target=feed, daemon=True).start()
         count = 0
         lead_frames = 0
+        reply_frames = 20 if marker else 50
         greeting = 14 if welcome else 0
         gaps = []
         while True:
@@ -232,17 +233,17 @@ def call(turn_count, with_intro=False, welcome=False, tones=0, early=False, mark
                 if marker:
                     assert abs(samples[-1] - {601:4000,602:6000}[marker]) < 10, (marker,samples[-1])
                 now = time.monotonic()
-                if count % 20 == 0:
+                if count % reply_frames == 0:
                     first_packet.set()
                 else:
                     gaps.append(now - previous)
                 previous = now
                 count += 1
-                if early and count == 18:
+                if early and count == reply_frames - 2:
                     line.sendall(b"\x10\x01\x40" + struct.pack("<h", 1234) * 160)
         done.set()
         assert tones == 0, tones
-        assert count == turn_count * 20, count
+        assert count == turn_count * reply_frames, count
         assert lead_frames == (12 if with_intro else 0)
         print("Max playback gap (ms):", round(max(gaps) * 1000))
         assert max(gaps) < .09, max(gaps)

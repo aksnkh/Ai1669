@@ -116,7 +116,7 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Cover
         Task? preceding = null)
     {
         const int frameMs = 20;
-        const int prebufferFrames = 10;
+        const int prebufferFrames = 800 / frameMs;
         using var reading = CancellationTokenSource.CreateLinkedTokenSource(token);
         var frames = Channel.CreateBounded<byte[]>(50);
         var producer = BufferAudio(pcm, frames.Writer, reading.Token);
@@ -129,7 +129,7 @@ internal sealed class AudioSocketCall(Stream line, RealtimeInput realtime, Cover
             if (preceding != null) await preceding;
             while (ready.Count > 0 || await frames.Reader.WaitToReadAsync(token))
             {
-                // Start with 200 ms, or the whole reply if shorter. Refill after a true underrun.
+                // Start with 800 ms, or the whole reply if shorter. Refill after a true underrun.
                 if (ready.Count == 0 && (!clock.IsRunning || clock.ElapsedMilliseconds >= due + frameMs))
                 {
                     while (ready.Count < prebufferFrames && await frames.Reader.WaitToReadAsync(token))
